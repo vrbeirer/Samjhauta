@@ -10,3 +10,18 @@ node_modules/
 dist/
 .vercel/
 supabase/.temp/
+
+# Local project planning files
+/00-START-HERE.md
+/ARCHITECTURE.md
+/DESIGN.md
+/MEMORY.md
+/PRD.md
+/RULES.md
+/SECURITY.md
+/SKILLS.md
+/TASKS.md
+
+# Local agent skills
+skills/
+SKILL.md
