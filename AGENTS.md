@@ -7,7 +7,7 @@ Read [00-START-HERE.md](00-START-HERE.md) first, then follow its reading order. 
 - `supabase/` is reserved for migrations and database access tests.
 - `docs/negotiation-contract.md` defines the planned schema and HTTP interfaces.
 
-Follow [RULES.md](RULES.md) and [SECURITY.md](SECURITY.md). Keep money in integer paise and submissions private until the documented state transition. Reject prohibited topics in code at the input and output boundaries. Validate agent results and cap the round loop. Add tests for each new endpoint and agent behavior. Use descriptive daily commits with the project name.
+Follow [RULES.md](RULES.md) and [SECURITY.md](SECURITY.md). Keep money in integer paise and submissions private until the documented state transition. Reject prohibited topics in code at the input and output boundaries. Validate agent results and cap the round loop. Add tests for each new endpoint and agent behavior. Use descriptive daily commits with the project name, then push each completed day's work to `origin` ([Samjhauta on GitHub](https://github.com/vrbeirer/Samjhauta)).
 
 From the repository root, run `python -m ruff check backend` and `python -m pytest`. Install the dependencies from `backend/requirements-dev.txt`.
 
