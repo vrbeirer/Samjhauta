@@ -1,7 +1,6 @@
 import hashlib
 import hmac
 import os
-import re
 import unicodedata
 from datetime import datetime
 from typing import Annotated, Literal
@@ -11,6 +10,8 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from backend.contracts import Side, WeddingFunction
+from backend.scope import outside_scope
 from backend.supabase import (
     AccessToken,
     Client,
@@ -21,7 +22,6 @@ from backend.supabase import (
 )
 
 router = APIRouter(prefix="/api/v1/negotiations", tags=["negotiations"])
-Side = Literal["dulha", "dulhan"]
 State = Literal[
     "CREATED",
     "BOTH_SIDES_SUBMITTED",
@@ -30,9 +30,6 @@ State = Literal[
     "ACCEPTED",
     "FLAGGED_GAP",
 ]
-WeddingFunction = Literal["engagement", "sangeet", "wedding", "reception"]
-
-SCOPE_GUARD = re.compile(r"\b(?:dowry|gifts?|dahej|dehej|jahez|dower)\b|दहेज|उपहार")
 NEGOTIATION_FIELDS = "id,city,state,previous_attempt_id,outcome,created_at,updated_at"
 
 
@@ -94,8 +91,7 @@ async def create_negotiation(
     response: Response,
 ) -> CreatedNegotiation:
     city = " ".join(unicodedata.normalize("NFKC", body.city).split())
-    blocked = SCOPE_GUARD.search(city.casefold())
-    if blocked:
+    if outside_scope(city):
         try:
             logged = await client.post(
                 "/rest/v1/audit_log",

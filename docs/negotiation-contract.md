@@ -28,6 +28,16 @@ Store the second submission and the transition to `BOTH_SIDES_SUBMITTED` in one 
 
 For v1, the city is agreed at session creation and stays fixed for that attempt. Each side provides a maximum contribution, a guest range, and required functions. Venue preference and flexibility notes can guide selection within those bounds. An accepted plan needs both side agents to accept the same proposal. The backend also checks the hard constraints and cost totals before recording acceptance. The round cap ends a run with a gap report if no valid plan is accepted.
 
+## Agent boundary
+
+The Python agent contracts validate each side's reaction, vendor estimates, mediator proposals and notes, and gap reports. Output budgets and allocations are JSON integers in paise. Plan allocations and side contributions must each add up to the stated total. Checking a plan against both families' hard limits and committing a terminal outcome are responsibilities of the negotiation runner.
+
+The router takes a shared async HTTP client. Create one router per negotiation run so the same circuit state applies across its calls. It tries configured providers in order, with a five-second deadline per attempt and a 2,048-token output cap. After two consecutive request failures at one provider, the router skips it for the rest of the run. An invalid model result gets one validation retry. Provider exhaustion and repeated invalid output are retryable round errors.
+
+Provider credentials are optional backend environment settings. The current defaults are GPT-OSS 20B on Groq, Gemini 3.1 Flash-Lite, OpenRouter Free Models Router, and NVIDIA Nemotron 3.5 Lightning. [Groq model](https://console.groq.com/docs/model/openai/gpt-oss-20b) · [Gemini pricing and model ID](https://ai.google.dev/gemini-api/docs/pricing?hl=en) · [OpenRouter Free Models Router](https://openrouter.ai/openrouter/free) · [NVIDIA free endpoint](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/build)
+
+Use synthetic prompts when verifying these routes. Before sending family submissions to providers, review data use and retention for the configured accounts and routes. Google's Gemini pricing page lists free-tier prompts as eligible for product improvement. [Gemini pricing and data use](https://ai.google.dev/gemini-api/docs/pricing?hl=en)
+
 ## HTTP API sketch
 
 All `/api/v1` routes use the signed-in user's Supabase access token as a bearer token. Use UUIDs in resource paths. Request bodies reject unknown fields. Validate and limit text fields server-side and run the scope guard before using them in agent calls. Return stable error codes without echoing private input.

@@ -1,0 +1,178 @@
+import asyncio
+import json
+import logging
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from backend.agents import routing
+from backend.agents.routing import (
+    AgentUnavailable,
+    InvalidAgentOutput,
+    LLMRouter,
+    OutOfScope,
+)
+from backend.agents.schemas import MediatorNote
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture(autouse=True)
+def configure_providers(monkeypatch):
+    for provider in routing.PROVIDERS:
+        monkeypatch.setenv(
+            f"{provider.name.upper()}_API_KEY", f"test-{provider.name}-key"
+        )
+
+
+def completion(content, finish_reason="stop"):
+    return httpx.Response(
+        200,
+        json={
+            "choices": [
+                {"finish_reason": finish_reason, "message": {"content": content}}
+            ]
+        },
+    )
+
+
+async def dummy(router, context=None):
+    return await router.run(
+        "mediator", "Summarize the logistics.", context, MediatorNote
+    )
+
+
+async def test_success_and_provider_fallback_order(caplog):
+    requests = []
+    context = {"notes": "Set seating for 80."}
+
+    def respond(request):
+        requests.append(str(request.url))
+        if request.url.host == "api.groq.com":
+            return httpx.Response(429, text="private upstream error")
+        if request.url.host == "generativelanguage.googleapis.com":
+            raise httpx.ReadTimeout("private upstream timeout", request=request)
+        if request.url.host == "openrouter.ai":
+            return httpx.Response(200, json={"error": "upstream error with no choices"})
+        assert request.headers["authorization"] == "Bearer test-nvidia-key"
+        body = json.loads(request.content)
+        assert body["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
+        system, user = body["messages"]
+        assert system["role"] == "system" and context["notes"] not in system["content"]
+        assert user["role"] == "user" and json.loads(user["content"]) == context
+        assert "tools" not in body
+        return completion('{"note":"A hall fits the requested seating."}')
+
+    caplog.set_level(logging.INFO, logger=routing.__name__)
+    negotiation_id = uuid4()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        result = await dummy(LLMRouter(client, negotiation_id), context)
+
+    assert result == MediatorNote(note="A hall fits the requested seating.")
+    assert requests == [provider.url for provider in routing.PROVIDERS]
+    assert caplog.records[-1].provider == "nvidia"
+    assert caplog.records[-1].negotiation_id == str(negotiation_id)
+    assert "private upstream" not in caplog.text
+    assert context["notes"] not in caplog.text
+
+
+async def test_breaker_counts_consecutive_failures_and_is_run_local():
+    groq_responses = iter((503, 200, 503, 503, 200))
+    groq_calls = 0
+
+    def respond(request):
+        nonlocal groq_calls
+        if request.url.host == "api.groq.com":
+            groq_calls += 1
+            status = next(groq_responses)
+            if status == 503:
+                return httpx.Response(status)
+            return completion('{"note":"Groq result"}')
+        assert request.url.host == "generativelanguage.googleapis.com"
+        return completion('{"note":"Gemini result"}')
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        router = LLMRouter(client, uuid4())
+        assert (await dummy(router)).note == "Gemini result"
+        assert (await dummy(router)).note == "Groq result"
+        for _ in range(3):
+            assert (await dummy(router)).note == "Gemini result"
+        assert groq_calls == 4
+        assert (await dummy(LLMRouter(client, uuid4()))).note == "Groq result"
+
+
+async def test_attempt_deadline_and_unconfigured_providers(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "  ")
+    monkeypatch.setattr(routing, "ATTEMPT_TIMEOUT_SECONDS", 0.01)
+
+    async def respond(request):
+        if request.url.host == "generativelanguage.googleapis.com":
+            await asyncio.Event().wait()
+        assert request.url.host == "integrate.api.nvidia.com"
+        return completion('{"note":"Fallback succeeded."}')
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        assert (await dummy(LLMRouter(client, uuid4()))).note == "Fallback succeeded."
+
+
+async def test_all_providers_unavailable():
+    transport = httpx.MockTransport(lambda _: httpx.Response(503))
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(AgentUnavailable, match="Retry the round"):
+            await dummy(LLMRouter(client, uuid4()))
+
+
+@pytest.mark.parametrize(
+    "retry_content", ['{"note":"A hall is available."}', '{"note":123}']
+)
+async def test_invalid_output_gets_one_retry(retry_content):
+    requests = []
+
+    def respond(request):
+        requests.append(request.content)
+        assert request.url.host == "api.groq.com"
+        if len(requests) == 1:
+            return completion('{"note":"Partial content."}', finish_reason="length")
+        return completion(retry_content)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        router = LLMRouter(client, uuid4())
+        if retry_content == '{"note":123}':
+            with pytest.raises(InvalidAgentOutput, match="Retry the round"):
+                await dummy(router)
+        else:
+            assert (await dummy(router)).note == "A hall is available."
+    assert len(requests) == 2
+    first, retry = (json.loads(request)["messages"] for request in requests)
+    assert first[1] == retry[1]
+    assert "failed validation" in retry[0]["content"]
+    assert "Partial content" not in retry[0]["content"]
+
+
+@pytest.mark.parametrize("boundary", ["input", "output"])
+async def test_scope_guard_rejects_and_logs_only_metadata(boundary, caplog):
+    blocked = "da\u200bhej"
+    calls = 0
+
+    def respond(_):
+        nonlocal calls
+        calls += 1
+        return completion(json.dumps({"note": blocked}))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        context = {"nested": [{"note": blocked}]} if boundary == "input" else None
+        with pytest.raises(OutOfScope):
+            await dummy(LLMRouter(client, uuid4()), context)
+
+    assert calls == (0 if boundary == "input" else 1)
+    assert [(record.message, record.boundary) for record in caplog.records] == [
+        ("scope_guard", boundary)
+    ]
+    assert blocked not in caplog.text
