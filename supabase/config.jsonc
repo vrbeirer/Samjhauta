@@ -1,0 +1,62 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "samjhauta",
+  "api": {
+    "port": 54321,
+    "schemas": ["public"],
+    "auto_expose_new_tables": false
+  },
+  "db": {
+    "port": 54322,
+    "shadow_port": 54320,
+    "major_version": 17,
+    "seed": { "enabled": false }
+  },
+  "local_smtp": { "enabled": true, "port": 54324 },
+  "auth": {
+    "enabled": true,
+    "site_url": "http://127.0.0.1:5173",
+    "additional_redirect_urls": ["http://127.0.0.1:5173/auth/callback"],
+    "enable_signup": true,
+    "enable_anonymous_sign_ins": false,
+    "minimum_password_length": 8,
+    "email": {
+      "enabled": true,
+      "enable_confirmations": true,
+      "double_confirm_changes": true,
+      "secure_password_change": true,
+      "max_frequency": "5s",
+      "otp_length": 6,
+      "otp_expiry": 600,
+      "template": {
+        "confirmation": {
+          "subject": "Verify your Samjhauta email address",
+          "content_path": "./supabase/templates/confirmation.html"
+        },
+        "recovery": {
+          "subject": "Reset your Samjhauta password",
+          "content_path": "./supabase/templates/recovery.html"
+        }
+      }
+    },
+    "hook": {
+      "before_user_created": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/private/reject_disposable_email"
+      }
+    },
+    "external": {
+      "google": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)",
+        "email_optional": false
+      }
+    }
+  },
+  "studio": { "enabled": false },
+  "storage": { "enabled": false },
+  "realtime": { "enabled": false },
+  "edge_runtime": { "enabled": false },
+  "analytics": { "enabled": false }
+}
