@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(28);
+select plan(30);
 
 insert into auth.users (id, email, email_confirmed_at) values
     ('10000000-0000-0000-0000-000000000001', 'creator@example.test', now()),
@@ -32,6 +32,14 @@ select throws_ok($test$
     )
 $test$, 'PT409', 'Idempotency key is already in use.', 'creation key rejects changed request');
 reset role;
+
+do $$
+begin
+    perform set_config('test.negotiation_id', id::text, true)
+    from negotiations
+    where creation_key = '20000000-0000-0000-0000-000000000001';
+end;
+$$;
 
 insert into negotiation_members (negotiation_id, side, user_id)
     select id, 'dulha', '10000000-0000-0000-0000-000000000002' from negotiations
@@ -72,6 +80,10 @@ select is((select side::text from side_submissions), 'dulha', 'second member rea
 set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select is((select count(id) from negotiations), 0::bigint, 'outsider cannot read the negotiation');
 select is((select count(*) from side_submissions), 0::bigint, 'outsider cannot read submissions');
+select is(
+    (select count(id) from negotiations where id = current_setting('test.negotiation_id')::uuid),
+    0::bigint, 'knowing the negotiation ID does not grant access'
+);
 reset role;
 
 update negotiations set state = 'VENDOR_GROUNDING'
@@ -81,6 +93,11 @@ set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000002","r
 select is((select count(*) from side_submissions), 2::bigint, 'vendor grounding reveals both submissions');
 set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select is((select count(*) from side_submissions), 0::bigint, 'outsiders remain blocked after grounding');
+select is(
+    (select count(*) from side_submissions
+     where negotiation_id = current_setting('test.negotiation_id')::uuid),
+    0::bigint, 'knowing the negotiation ID does not reveal shared submissions'
+);
 reset role;
 update negotiations set state = 'NEGOTIATING'
 where creation_key = '20000000-0000-0000-0000-000000000001';

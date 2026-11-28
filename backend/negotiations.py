@@ -173,6 +173,7 @@ async def create_negotiation(
 async def get_negotiation(
     negotiation_id: UUID,
     access_token: AccessToken,
+    _user: VerifiedUser,
     client: Client,
     response: Response,
 ) -> NegotiationDetail:
