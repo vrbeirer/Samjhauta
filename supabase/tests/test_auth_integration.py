@@ -18,10 +18,15 @@ AUTH_URL = "http://127.0.0.1:54321"
 
 
 def email_code(mailpit, email, subject):
-    for _ in range(20):
-        result = mailpit.get("/api/v1/search", params={"query": f"to:{email}"})
+    seen_subjects = set()
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        result = mailpit.get("/api/v1/messages")
         result.raise_for_status()
         for message in result.json()["messages"]:
+            if not any(recipient["Address"] == email for recipient in message["To"]):
+                continue
+            seen_subjects.add(message["Subject"])
             if message["Subject"] == subject:
                 body = mailpit.get(f"/api/v1/message/{message['ID']}")
                 body.raise_for_status()
@@ -29,7 +34,7 @@ def email_code(mailpit, email, subject):
                 assert match, "expected a six-digit code"
                 return match[1]
         time.sleep(0.25)
-    pytest.fail(f"Mailpit did not receive {subject}")
+    pytest.fail(f"Expected Mailpit subject {subject!r}, got {sorted(seen_subjects)!r}")
 
 
 def test_signup_verification_recovery_and_member_access(monkeypatch):
