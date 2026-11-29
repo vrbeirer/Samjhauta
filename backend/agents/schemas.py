@@ -10,10 +10,16 @@ Paise = Annotated[int, Field(ge=0, le=MAX_PAISE)]
 BudgetPaise = Annotated[int, Field(gt=0, le=MAX_PAISE)]
 GuestCount = Annotated[int, Field(gt=0, le=2**31 - 1)]
 Venue = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00]+$"
+    ),
 ]
 Note = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=1000, pattern=r"^[^\x00]+$"
+    ),
 ]
 Constraint = Literal["budget", "functions", "guest_count", "venue"]
 

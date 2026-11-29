@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(30);
+select plan(35);
 
 insert into auth.users (id, email, email_confirmed_at) values
     ('10000000-0000-0000-0000-000000000001', 'creator@example.test', now()),
@@ -68,6 +68,13 @@ select throws_ok('select creation_key from negotiations', '42501', null, 'creati
 select throws_ok('select * from negotiation_invites', '42501', null, 'invite digests are private');
 select throws_ok('select * from vendor_price_cache', '42501', null, 'vendor cache is internal');
 select throws_ok('select * from audit_log', '42501', null, 'audit log is internal');
+select throws_ok('select * from negotiation_runs', '42501', null, 'the run lease and grounding are internal');
+select throws_ok('select * from submission_replays', '42501', null, 'historical submissions are internal');
+select throws_ok('select public.start_negotiation(null, null)', '42501', null, 'clients cannot claim runs directly');
+select throws_ok('select public.submit_negotiation_side(null, null, null, null, null, null)',
+    '42501', null, 'clients cannot submit through the server RPC');
+select throws_ok('select public.checkpoint_negotiation_run(null, null, null, null)',
+    '42501', null, 'clients cannot write checkpoints');
 select throws_ok('update side_submissions set budget_paise = 1', '42501', null, 'writes require server');
 select throws_ok($test$
     select public.create_negotiation(

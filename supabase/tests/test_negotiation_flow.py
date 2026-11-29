@@ -1,0 +1,412 @@
+import asyncio
+import json
+import os
+import secrets
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from backend.agents.routing import PROVIDERS
+from backend.main import app
+from backend.worker import process_available_run
+
+pytestmark = [
+    pytest.mark.anyio,
+    pytest.mark.skipif(
+        os.getenv("RUN_SUPABASE_INTEGRATION") != "1", reason="requires local Supabase"
+    ),
+]
+AUTH_URL = "http://127.0.0.1:54321"
+PAYLOAD = {
+    "budget_paise": 100_000,
+    "functions": ["wedding"],
+    "required_functions": ["wedding"],
+    "minimum_guest_count": 70,
+    "guest_count": 90,
+    "venue_preference": "Hall",
+}
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+async def account(database):
+    email = f"negotiation-{uuid4().hex}@example.com"
+    password = secrets.token_urlsafe(20)
+    user = await database.post(
+        "/auth/v1/admin/users",
+        json={
+            "email": email,
+            "password": password,
+            "email_confirm": True,
+        },
+    )
+    signed_in = await database.post(
+        "/auth/v1/token?grant_type=password",
+        json={
+            "email": email,
+            "password": password,
+        },
+        headers={"apikey": os.environ["SUPABASE_PUBLISHABLE_KEY"]},
+    )
+    return user.raise_for_status().json()["id"], {
+        "Authorization": f"Bearer {signed_in.raise_for_status().json()['access_token']}"
+    }
+
+
+def headers_for_submission(headers):
+    return {**headers, "Idempotency-Key": str(uuid4())}
+
+
+async def add_vendor_quote(database, city):
+    response = await database.post(
+        "/rest/v1/vendor_price_cache",
+        json={
+            "city": city,
+            "function": "wedding",
+            "venue_type": "Hall",
+            "source": "https://example.test/fixture",
+            "price_low_paise": 125_000,
+            "price_high_paise": 150_000,
+            "fetched_at": "2026-11-28T00:00:00Z",
+            "expires_at": "2026-11-28T01:00:00Z",
+        },
+    )
+    response.raise_for_status()
+
+
+async def make_run_available(database, row):
+    response = await database.patch(
+        "/rest/v1/negotiation_runs",
+        params=row,
+        json={
+            "available_at": "2000-01-01T00:00:00Z",
+        },
+    )
+    response.raise_for_status()
+
+
+def scripted_models(gap, crash, observed):
+    def respond(request):
+        instruction, data = json.loads(request.content)["messages"]
+        context = json.loads(data["content"])
+        task = instruction["content"]
+        if task.startswith("Propose"):
+            round_number = context["round_number"]
+            observed.append(round_number)
+            if round_number == 2 and crash:
+                raise asyncio.CancelledError
+            if round_number > 1:
+                assert len(context["past_rounds"]) == round_number - 1
+            output = {
+                "plan": {
+                    "allocations_paise": {"wedding": 140_000},
+                    "total_paise": 140_000,
+                    "dulha_contribution_paise": 70_000,
+                    "dulhan_contribution_paise": 70_000,
+                    "guest_count": 80,
+                    "venue_type": "Hall",
+                }
+            }
+        elif task.startswith("Assess"):
+            assert "submissions" not in context
+            position = context["submission"]
+            output = {
+                "accepted": gap or observed[-1] > 1,
+                "position": {
+                    key: position[key]
+                    for key in (
+                        "budget_paise",
+                        "functions",
+                        "guest_count",
+                        "venue_preference",
+                        "flexibility_notes",
+                    )
+                },
+                "reason": "We reviewed the guest count and contribution.",
+            }
+        elif task.startswith("Summarize"):
+            output = {"note": "The sides reviewed the proposal."}
+        else:
+            assert task.startswith("Explain") and context["hard_conflicts"] == [
+                "guest_count"
+            ]
+            output = {
+                "conflicting_constraints": ["guest_count"],
+                "explanation": "The guest ranges do not overlap.",
+            }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(output)},
+                    }
+                ],
+            },
+        )
+
+    return httpx.MockTransport(respond)
+
+
+@pytest.mark.parametrize(
+    "gap", [False, True], ids=["accept-after-restart", "gap-at-round-five"]
+)
+async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap):
+    monkeypatch.setenv("SUPABASE_URL", AUTH_URL)
+    monkeypatch.setenv("NEGOTIATION_INVITE_SECRET", secrets.token_hex(32))
+    for provider in PROVIDERS:
+        monkeypatch.delenv(f"{provider.name.upper()}_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "synthetic-test-key")
+    city = f"Sample {uuid4().hex}"
+    user_ids = []
+    negotiation_id = None
+    async with (
+        httpx.AsyncClient(
+            base_url=AUTH_URL,
+            headers={"apikey": os.environ["SUPABASE_SERVICE_ROLE_KEY"]},
+        ) as db,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as api,
+    ):
+        try:
+            for _ in range(3):
+                user_ids.append(await account(db))
+            (
+                (_, creator_headers),
+                (second, second_headers),
+                (_, outsider_headers),
+            ) = user_ids
+            base = "/api/v1/negotiations"
+            created = await api.post(
+                base,
+                headers=headers_for_submission(creator_headers),
+                json={"city": city, "side": "dulhan"},
+            )
+            negotiation_id = created.raise_for_status().json()["negotiation"]["id"]
+            url = f"{base}/{negotiation_id}"
+            row = {"negotiation_id": f"eq.{negotiation_id}"}
+            # Invite redemption is a later milestone. Seed the authenticated member slot directly.
+            (
+                await db.post(
+                    "/rest/v1/negotiation_members",
+                    json={
+                        "negotiation_id": negotiation_id,
+                        "side": "dulha",
+                        "user_id": second,
+                    },
+                )
+            ).raise_for_status()
+
+            assert (
+                await api.post(f"{url}/start", headers=creator_headers)
+            ).status_code == 409
+            assert (
+                await api.post(f"{url}/start", headers=outsider_headers)
+            ).status_code == 404
+            assert (
+                await api.put(
+                    f"{url}/submission",
+                    headers=headers_for_submission(outsider_headers),
+                    json=PAYLOAD,
+                )
+            ).status_code == 404
+            creator_key = headers_for_submission(creator_headers)
+            submitted = await api.put(
+                f"{url}/submission", headers=creator_key, json=PAYLOAD
+            )
+            original = submitted.raise_for_status().json()
+            assert original["side"] == "dulhan"
+            assert (await api.get(url, headers=second_headers)).json()[
+                "submissions"
+            ] == []
+            blocked = {**PAYLOAD, "flexibility_notes": "fixture text " + "da" + "hej"}
+            rejected = await api.put(
+                f"{url}/submission",
+                headers=headers_for_submission(second_headers),
+                json=blocked,
+            )
+            assert rejected.status_code == 422
+            audits = (
+                (await db.get("/rest/v1/audit_log", params=row))
+                .raise_for_status()
+                .json()
+            )
+            assert [(entry["event_type"], entry["payload"]) for entry in audits] == [
+                ("scope_guard", {"boundary": "input", "field": "flexibility_notes"})
+            ]
+            edit = {**PAYLOAD, "budget_paise": 105_000}
+            assert (
+                await api.put(f"{url}/submission", headers=creator_key, json=edit)
+            ).status_code == 409
+            assert (
+                await api.put(
+                    f"{url}/submission",
+                    headers=headers_for_submission(creator_headers),
+                    json=edit,
+                )
+            ).raise_for_status().json()["budget_paise"] == 105_000
+
+            second_key = headers_for_submission(second_headers)
+            second_payload = {
+                **PAYLOAD,
+                **({"minimum_guest_count": 100, "guest_count": 120} if gap else {}),
+            }
+            one, duplicate, start = await asyncio.gather(
+                api.put(f"{url}/submission", headers=second_key, json=second_payload),
+                api.put(f"{url}/submission", headers=second_key, json=second_payload),
+                api.post(f"{url}/start", headers=creator_headers),
+            )
+            assert one.raise_for_status().json() == duplicate.raise_for_status().json()
+            assert start.status_code in {202, 409}
+            new_start, repeated_start = await asyncio.gather(
+                api.post(f"{url}/start", headers=creator_headers),
+                api.post(f"{url}/start", headers=second_headers),
+            )
+            assert new_start.status_code == repeated_start.status_code == 202
+            assert new_start.json() == repeated_start.json()
+            run_id = new_start.json()["run_id"]
+            assert new_start.json()["state"] == "VENDOR_GROUNDING"
+            assert (
+                len((await api.get(url, headers=second_headers)).json()["submissions"])
+                == 2
+            )
+            assert (
+                await api.put(f"{url}/submission", headers=creator_key, json=PAYLOAD)
+            ).json() == original
+            assert (
+                await api.put(
+                    f"{url}/submission",
+                    headers=headers_for_submission(creator_headers),
+                    json=edit,
+                )
+            ).status_code == 409
+            observed = []
+            if gap:
+                async with httpx.AsyncClient(
+                    transport=scripted_models(gap, False, observed)
+                ) as models:
+                    for attempt in range(3):
+                        if attempt:
+                            await make_run_available(db, row)
+                        assert await process_available_run(db, models)
+                        assert not await process_available_run(db, models)
+                assert not observed
+                paused = (
+                    (await api.get(url, headers=second_headers))
+                    .raise_for_status()
+                    .json()
+                )
+                assert paused["state"] == "VENDOR_GROUNDING" and paused["run_retryable"]
+                await add_vendor_quote(db, city)
+                resumed = await api.post(f"{url}/start", headers=second_headers)
+                assert resumed.raise_for_status().json()["run_id"] == run_id
+            else:
+                await add_vendor_quote(db, city)
+                async with httpx.AsyncClient(
+                    transport=scripted_models(gap, True, observed)
+                ) as models:
+                    with pytest.raises(asyncio.CancelledError):
+                        await process_available_run(db, models)
+                interrupted = (
+                    (await db.get("/rest/v1/negotiation_runs", params=row))
+                    .raise_for_status()
+                    .json()
+                )
+                assert len(interrupted) == 1 and interrupted[0]["id"] == run_id
+                async with httpx.AsyncClient(
+                    transport=scripted_models(gap, False, observed)
+                ) as models:
+                    assert not await process_available_run(db, models)
+                await make_run_available(db, row)
+                (
+                    await db.delete(
+                        "/rest/v1/vendor_price_cache", params={"city": f"eq.{city}"}
+                    )
+                ).raise_for_status()
+                # A timed-out worker is fenced out even if it returns after the deadline.
+                stale = await db.post(
+                    "/rest/v1/rpc/checkpoint_negotiation_run",
+                    json={
+                        "p_negotiation_id": negotiation_id,
+                        "p_lease_token": interrupted[0]["lease_token"],
+                        "p_step": "retry",
+                        "p_data": None,
+                    },
+                )
+                assert stale.raise_for_status().json() is False
+            async with httpx.AsyncClient(
+                transport=scripted_models(gap, False, observed)
+            ) as models:
+                assert await process_available_run(db, models)
+                assert not await process_available_run(db, models)
+
+            final = (
+                (await api.get(url, headers=creator_headers)).raise_for_status().json()
+            )
+            assert not final["run_retryable"]
+            transitions = (
+                (
+                    await db.get(
+                        "/rest/v1/audit_log",
+                        params={**row, "event_type": "eq.state_transition"},
+                    )
+                )
+                .raise_for_status()
+                .json()
+            )
+            assert {entry["payload"]["to"] for entry in transitions} == {
+                "BOTH_SIDES_SUBMITTED",
+                "VENDOR_GROUNDING",
+                "NEGOTIATING",
+                final["state"],
+            }
+            rounds = (
+                (
+                    await db.get(
+                        "/rest/v1/negotiation_rounds",
+                        params={**row, "order": "round_number"},
+                    )
+                )
+                .raise_for_status()
+                .json()
+            )
+            if gap:
+                assert final["state"] == "FLAGGED_GAP"
+                assert final["outcome"]["conflicting_constraints"] == ["guest_count"]
+                assert (
+                    [item["round_number"] for item in rounds]
+                    == observed
+                    == [1, 2, 3, 4, 5]
+                )
+                assert all(
+                    not item["side_reactions"]["dulha"]["accepted"] for item in rounds
+                )
+            else:
+                assert final["state"] == "ACCEPTED"
+                assert final["outcome"]["total_paise"] == 140_000
+                assert [item["round_number"] for item in rounds] == [1, 2]
+                assert observed == [1, 2, 2]
+            assert (await api.post(f"{url}/start", headers=creator_headers)).json()[
+                "run_id"
+            ] == run_id
+            assert (await api.get(url, headers=outsider_headers)).status_code == 404
+        finally:
+            if negotiation_id:
+                (
+                    await db.delete(
+                        "/rest/v1/negotiations", params={"id": f"eq.{negotiation_id}"}
+                    )
+                ).raise_for_status()
+            (
+                await db.delete(
+                    "/rest/v1/vendor_price_cache", params={"city": f"eq.{city}"}
+                )
+            ).raise_for_status()
+            for user_id, _ in user_ids:
+                (await db.delete(f"/auth/v1/admin/users/{user_id}")).raise_for_status()

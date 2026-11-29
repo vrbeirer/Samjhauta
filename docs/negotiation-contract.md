@@ -1,6 +1,6 @@
 # Samjhauta negotiation contract
 
-This is the Day 1 design for the FastAPI and Supabase implementation. The starter service implements `GET /health`, which returns `200 {"status":"ok"}`.
+This contract describes the FastAPI and Supabase negotiation flow. `GET /health` returns `200 {"status":"ok"}`.
 
 ## Data model
 
@@ -12,21 +12,25 @@ Use UUIDs for negotiations and user references, `timestamptz` for timestamps, an
 | `negotiation_members` | `negotiation_id`, `side`, `user_id` referencing `auth.users`, `joined_at`. Primary key on negotiation and side, unique on negotiation and user. Index by user and negotiation for dashboard reads. |
 | `negotiation_invites` | `negotiation_id`, unique digest of a cryptographically random token, `created_at`, `expires_at`, and `redeemed_at`. Token and redemption checks are server-only. Allow at most one outstanding invite per negotiation. |
 | `side_submissions` | `negotiation_id`, `side`, `budget_paise`, `functions`, `required_functions`, `guest_count`, `minimum_guest_count`, `venue_preference`, optional `flexibility_notes`, and `submitted_at`. Primary key and foreign key to the corresponding member slot. Counts and budget must be positive, minimum guests cannot exceed the requested count, and required functions must be a subset of selected functions. |
+| `submission_replays` | Server-only original response and request hash for each caller's submission idempotency key. Deleted with its negotiation. |
+| `negotiation_runs` | One server-only claim per negotiation, with a renewable lease, retry schedule, and persisted grounding snapshot. |
 | `negotiation_rounds` | `negotiation_id`, positive `round_number`, validated proposal and side reactions as JSON, `mediator_note`, and `created_at`. Primary key on negotiation and round number. |
 | `vendor_price_cache` | `city`, `function`, `venue_type`, source URL, `price_low_paise`, `price_high_paise`, `fetched_at`, and `expires_at`. Key on city, function, venue type, and source. Require ordered nonnegative bounds and expiry after fetch. |
 | `audit_log` | `id`, `negotiation_id`, `event_type`, redacted `payload`, and `created_at`. Index on negotiation and timestamp. Reserve access for internal operations. |
 
 An invite becomes membership only when a different signed-in user redeems a live token. Lock the invite and negotiation during redemption and write the membership and redemption in one transaction. Store only a token digest. Keep any browser invite token out of query strings and send it in the join request body.
 
-Use verified Supabase Auth user IDs for membership and enable RLS wherever table access is granted. Before negotiation starts, members can read only their own submission. Starting transitions the session to `VENDOR_GROUNDING`, freezes both submissions, and makes them visible to both members. Rounds and outcomes are readable by members. Invite digests, audit records, and vendor cache writes are internal. Keep state transitions, membership changes, and outcome writes behind server operations. Access tests should cover both sides, an unrelated account, invite replay by a different account, and concurrent redemption or start requests. [Supabase row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security)
+Use verified Supabase Auth user IDs for membership and enable RLS wherever table access is granted. Until the session enters `VENDOR_GROUNDING`, members can read only their own submission. That transition freezes both submissions and makes them visible to both members. Rounds and outcomes are readable by members. Invite digests, audit records, and vendor cache writes are internal. Keep state transitions, membership changes, and outcome writes behind server operations. [Supabase row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security)
 
 ## State transitions
 
 `CREATED → BOTH_SIDES_SUBMITTED → VENDOR_GROUNDING → NEGOTIATING → ACCEPTED | FLAGGED_GAP`
 
-Store the second submission and the transition to `BOTH_SIDES_SUBMITTED` in one transaction. A start request must claim the transition once, and the runner must resume from the persisted state and last completed round. Commit each round before emitting it. Commit the terminal round and outcome together. A transient provider or vendor-cache failure is retryable and does not decide whether the families' positions are compatible.
+The second submission locks the negotiation row, advances through `BOTH_SIDES_SUBMITTED` and `VENDOR_GROUNDING`, and creates the run in one transaction. Each transition is recorded in the audit log. The worker claims work only after commit. A worker that restarts resumes from persisted grounding and the last completed round after its lease expires. An expired lease cannot write checkpoints. Commit the terminal round and outcome together.
 
-For v1, the city is agreed at session creation and stays fixed for that attempt. Each side provides a maximum contribution, a guest range, and required functions. Venue preference and flexibility notes can guide selection within those bounds. An accepted plan needs both side agents to accept the same proposal. The backend also checks the hard constraints and cost totals before recording acceptance. The round cap ends a run with a gap report if no valid plan is accepted.
+Provider and cache failures can be retried. The worker pauses after three consecutive failed attempts at a step. Both members can see `run_retryable` on the negotiation detail and can resume a paused run with `POST /start`, which keeps the same run ID.
+
+For v1, the city is agreed at session creation and stays fixed for that attempt. Each side provides a maximum contribution, a guest range, and required functions. Venue preference and flexibility notes can guide selection within those bounds. An accepted plan needs both side agents to accept the same proposal. The backend verifies both sides' hard limits and the cached price range for each function at the proposed venue type. The fifth committed round ends with a gap report if no valid plan is accepted.
 
 ## Agent boundary
 
@@ -47,9 +51,9 @@ All `/api/v1` routes use the signed-in user's Supabase access token as a bearer 
 | `POST /api/v1/negotiations` | Accept `city` and `side`. Create the negotiation, creator membership, and invite atomically. Return `201` with the negotiation and invite token. |
 | `POST /api/v1/invites/redeem` | Accept `token`, join the vacant side, and return `200` with the negotiation ID and assigned side. An already successful caller can safely retry. |
 | `GET /api/v1/negotiations` | List the caller's negotiations with cursor pagination and state summaries. |
-| `GET /api/v1/negotiations/{id}` | Return state, the caller's side, and submissions permitted by the current state. Include the terminal outcome when present. |
-| `PUT /api/v1/negotiations/{id}/submission` | Write or replace the caller's submission. Infer the side from membership. Return `200` with the saved submission. Edits stop when the run starts. |
-| `POST /api/v1/negotiations/{id}/start` | Start the run once both submissions exist. Return `202` with current state and the event stream URL. Repeated starts while the run is active return the same run. Rate-limit by user and IP. |
+| `GET /api/v1/negotiations/{id}` | Return state, retry status, the caller's side, and submissions permitted by the current state. Include the terminal outcome when present. |
+| `PUT /api/v1/negotiations/{id}/submission` | Require a UUID `Idempotency-Key`. Write or replace the caller's submission, inferring side from membership. Return `200` with the original saved submission on replay. Edits stop at `VENDOR_GROUNDING`. |
+| `POST /api/v1/negotiations/{id}/start` | Return `202` with the existing run ID and current state, or `409` before both sides submit. Once both submissions exist, start and retry use the same durable claim. |
 | `GET /api/v1/negotiations/{id}/events` | Stream authenticated SSE events for state, committed rounds, and terminal outcomes. Use authenticated fetch in the client. Replay persisted rounds on connection and use the last event ID to catch up after disconnects. |
 | `GET /api/v1/negotiations/{id}/outcome` | Return a member-only outcome for the read-only sharing view. Accepted plans include allocation by function, contributions per side, guest count, and venue. Gap reports identify the conflicting constraints. |
 | `POST /api/v1/negotiations/{id}/attempts` | Create a fresh negotiation from a terminal one, keeping membership. Both sides confirm new submissions independently and can reuse their own previous input. Return `201` for creation or `200` with an existing successor on retry. |

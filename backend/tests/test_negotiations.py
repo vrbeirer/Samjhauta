@@ -24,6 +24,15 @@ NEGOTIATION = {
     "created_at": "2026-11-28T00:00:00Z",
     "updated_at": "2026-11-28T00:00:00Z",
 }
+SUBMISSION = {
+    "budget_paise": 150_000,
+    "functions": ["wedding"],
+    "required_functions": ["wedding"],
+    "guest_count": 100,
+    "minimum_guest_count": 75,
+    "venue_preference": "Hall",
+    "flexibility_notes": None,
+}
 
 
 @pytest.fixture
@@ -224,3 +233,118 @@ async def test_read_preserves_rls_and_hides_missing_negotiation(api_client):
         assert (
             await client.get(f"{URL}/invalid", headers=USER_HEADERS)
         ).status_code == 422
+
+
+@pytest.mark.parametrize("operation", ["submission", "start"])
+async def test_negotiation_write_requires_verified_user(api_client, operation):
+    def handler(request):
+        assert request.url.path == "/auth/v1/user"
+        return httpx.Response(200, json={"id": USER_ID, "role": "authenticated"})
+
+    async with api_client(handler) as client:
+        endpoint = f"{URL}/{NEGOTIATION_ID}/{operation}"
+        if operation == "submission":
+            result = await client.put(endpoint, json=SUBMISSION, headers=USER_HEADERS)
+        else:
+            result = await client.post(endpoint, headers=USER_HEADERS)
+    assert result.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"budget_paise": 2.5},
+        {"budget_paise": True},
+        {"required_functions": ["reception"]},
+        {"functions": ["wedding", "wedding"]},
+        {"minimum_guest_count": 110},
+        {"side": "dulha"},
+        {"flexibility_notes": "sensitive-invalid\x00"},
+    ],
+)
+async def test_submission_rejects_invalid_constraints_without_echo(api_client, change):
+    def handler(request):
+        assert request.url.path == "/auth/v1/user"
+        return httpx.Response(
+            200,
+            json={
+                "id": USER_ID,
+                "role": "authenticated",
+                "email_confirmed_at": "2026-11-28T00:00:00Z",
+            },
+        )
+
+    async with api_client(handler) as client:
+        response = await client.put(
+            f"{URL}/{NEGOTIATION_ID}/submission",
+            json={**SUBMISSION, **change},
+            headers=USER_HEADERS,
+        )
+    assert response.status_code == 422
+    assert "sensitive-invalid" not in response.text
+    assert all("input" not in error for error in response.json()["detail"])
+
+
+async def test_submission_rpc_keeps_prohibited_text_out_of_audit(api_client):
+    blocked = "private fixture " + "do" + "wry"
+
+    def handler(request):
+        if request.url.path == "/auth/v1/user":
+            return httpx.Response(
+                200,
+                json={
+                    "id": USER_ID,
+                    "role": "authenticated",
+                    "email_confirmed_at": "2026-11-28T00:00:00Z",
+                },
+            )
+        assert request.url.path == "/rest/v1/rpc/submit_negotiation_side"
+        assert request.headers["apikey"] == "test-server"
+        assert json.loads(request.content) == {
+            "p_negotiation_id": NEGOTIATION_ID,
+            "p_user_id": USER_ID,
+            "p_key": USER_HEADERS["Idempotency-Key"],
+            "p_request_hash": None,
+            "p_submission": None,
+            "p_blocked_field": "flexibility_notes",
+        }
+        return httpx.Response(200, content=b"null")
+
+    async with api_client(handler) as client:
+        response = await client.put(
+            f"{URL}/{NEGOTIATION_ID}/submission",
+            json={**SUBMISSION, "flexibility_notes": blocked},
+            headers=USER_HEADERS,
+        )
+    assert response.status_code == 422
+    assert blocked not in response.text
+
+
+async def test_start_returns_run_reference(api_client):
+    run_id = str(uuid4())
+
+    def handler(request):
+        if request.url.path == "/auth/v1/user":
+            return httpx.Response(
+                200,
+                json={
+                    "id": USER_ID,
+                    "role": "authenticated",
+                    "email_confirmed_at": "2026-11-28T00:00:00Z",
+                },
+            )
+        assert request.url.path == "/rest/v1/rpc/start_negotiation"
+        assert request.headers["apikey"] == "test-server"
+        assert json.loads(request.content) == {
+            "p_negotiation_id": NEGOTIATION_ID,
+            "p_user_id": USER_ID,
+        }
+        return httpx.Response(200, json={"run_id": run_id, "state": "VENDOR_GROUNDING"})
+
+    async with api_client(handler) as client:
+        response = await client.post(
+            f"{URL}/{NEGOTIATION_ID}/start", headers=USER_HEADERS
+        )
+    assert response.status_code == 202
+    assert response.json() == {"run_id": run_id, "state": "VENDOR_GROUNDING"}
+    assert response.headers["cache-control"] == "no-store"

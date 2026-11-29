@@ -9,6 +9,10 @@ The migration creates negotiation data, membership, invite digests, and the sign
 3. Run `python -m uvicorn backend.main:app --reload`. To create a negotiation, send `POST /api/v1/negotiations` with a user bearer token, a UUID in `Idempotency-Key`, and a body containing `city` and `side`. Retry with the same key. A successful creation returns the negotiation and its live invite token. Read the result as a member at `GET /api/v1/negotiations/{id}`.
 4. Run `npx supabase@3.4.0 test db` for the access-policy tests. With the local keys exported, set `RUN_SUPABASE_INTEGRATION=1` and run `python -m pytest supabase/tests/test_auth_integration.py` to check signup, verification, password reset, and access through FastAPI. The integration test uses only the local stack and creates a disposable test account.
 
+Apply pending migrations locally with `npx supabase@3.4.0 migration up`. Run `python -m pytest supabase/tests/test_negotiation_flow.py` with the same local test settings to exercise both outcomes using scripted model responses and temporary vendor-cache fixtures. The tests cover second-submission races, submission privacy, worker recovery, and the five-round cap.
+
+For local testing with synthetic data and configured provider keys, `python -m backend.worker` runs the database-backed worker separately from Uvicorn. It reads the existing vendor cache. A second authenticated member and usable price records must exist for the run to proceed. Use the scripted integration tests for verification without provider credentials.
+
 ## Auth setup
 
 - Supabase Auth issues and verifies signup and recovery codes. Clients call `signUp`, then `verifyOtp` with type `email`, and use `signInWithPassword` for later sign-ins. For recovery, call `resetPasswordForEmail`, verify the code with type `recovery`, and call `updateUser` with the new password. [Supabase password auth](https://supabase.com/docs/guides/auth/passwords) · [Supabase OTP verification](https://supabase.com/docs/reference/javascript/auth-verifyotp)

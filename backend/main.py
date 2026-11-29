@@ -3,7 +3,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from backend.negotiations import router as negotiations_router
@@ -38,6 +40,25 @@ app = FastAPI(
     redoc_url=None,
 )
 app.include_router(negotiations_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_: Request, error: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": [
+                {
+                    "type": item["type"],
+                    "loc": item["loc"][:-1]
+                    if item["type"] == "extra_forbidden"
+                    else item["loc"],
+                    "msg": item["msg"],
+                }
+                for item in error.errors()
+            ],
+        },
+    )
 
 
 class HealthResponse(BaseModel):

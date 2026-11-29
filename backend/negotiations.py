@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import os
 import unicodedata
 from datetime import datetime
@@ -10,8 +11,9 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from backend.contracts import Side, WeddingFunction
+from backend.contracts import Side
 from backend.scope import outside_scope
+from backend.submissions import SideSubmission, SubmissionInput
 from backend.supabase import (
     AccessToken,
     Client,
@@ -63,21 +65,103 @@ class CreatedNegotiation(BaseModel):
     invite_expires_at: datetime | None
 
 
-class SideSubmission(BaseModel):
-    side: Side
-    budget_paise: int
-    functions: list[WeddingFunction]
-    required_functions: list[WeddingFunction]
-    guest_count: int
-    minimum_guest_count: int
-    venue_preference: str
-    flexibility_notes: str | None
-    submitted_at: datetime
-
-
 class NegotiationDetail(Negotiation):
     side: Side
     submissions: list[SideSubmission]
+    run_retryable: bool = False
+
+
+class StartedNegotiation(BaseModel):
+    run_id: UUID
+    state: State
+
+
+async def negotiation_write(
+    client: httpx.AsyncClient, operation: str, payload: dict
+) -> httpx.Response:
+    try:
+        result = await client.post(
+            f"/rest/v1/rpc/{operation}", headers=server_headers(), json=payload
+        )
+    except httpx.RequestError as error:
+        raise HTTPException(503, "Negotiation service is unavailable.") from error
+    if result.status_code == 404:
+        raise HTTPException(404, "Negotiation unavailable.")
+    if result.status_code == 409:
+        raise HTTPException(
+            409, "The negotiation state or idempotency key conflicts with this request."
+        )
+    if not result.is_success:
+        raise HTTPException(502, "Unable to update the negotiation.")
+    return result
+
+
+@router.put("/{negotiation_id}/submission")
+async def submit_side(
+    negotiation_id: UUID,
+    body: SubmissionInput,
+    idempotency_key: Annotated[UUID, Header()],
+    user: VerifiedUser,
+    client: Client,
+    response: Response,
+) -> SideSubmission:
+    submission = body.model_dump(mode="json")
+    blocked_field = next(
+        (
+            name
+            for name in ("venue_preference", "flexibility_notes")
+            if outside_scope(submission[name])
+        ),
+        None,
+    )
+    result = await negotiation_write(
+        client,
+        "submit_negotiation_side",
+        {
+            "p_negotiation_id": str(negotiation_id),
+            "p_user_id": str(user.id),
+            "p_key": str(idempotency_key),
+            "p_request_hash": None
+            if blocked_field
+            else hashlib.sha256(
+                json.dumps(submission, sort_keys=True).encode()
+            ).hexdigest(),
+            "p_submission": None if blocked_field else submission,
+            "p_blocked_field": blocked_field,
+        },
+    )
+    if blocked_field:
+        raise HTTPException(422, "Keep submissions within wedding logistics.")
+    try:
+        saved = SideSubmission.model_validate_json(result.content)
+    except ValidationError as error:
+        raise HTTPException(
+            502, "Negotiation service returned an invalid response."
+        ) from error
+    response.headers["Cache-Control"] = "no-store"
+    return saved
+
+
+@router.post("/{negotiation_id}/start", status_code=202)
+async def start_negotiation(
+    negotiation_id: UUID,
+    user: VerifiedUser,
+    client: Client,
+    response: Response,
+) -> StartedNegotiation:
+    result = await negotiation_write(
+        client,
+        "start_negotiation",
+        {"p_negotiation_id": str(negotiation_id), "p_user_id": str(user.id)},
+    )
+    try:
+        started = StartedNegotiation.model_validate_json(result.content)
+    except ValidationError as error:
+        raise HTTPException(
+            502, "Negotiation service returned an invalid response."
+        ) from error
+    response.headers["Cache-Control"] = "no-store"
+    return started
 
 
 @router.post(
@@ -179,7 +263,7 @@ async def get_negotiation(
             headers=user_headers(access_token),
             params={
                 "id": f"eq.{negotiation_id}",
-                "select": f"{NEGOTIATION_FIELDS},negotiation_members(side),side_submissions(*)",
+                "select": f"{NEGOTIATION_FIELDS},run_retryable,negotiation_members(side),side_submissions(*)",
             },
         )
     except httpx.RequestError as error:
