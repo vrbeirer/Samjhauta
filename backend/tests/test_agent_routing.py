@@ -156,6 +156,33 @@ async def test_invalid_output_gets_one_retry(retry_content):
     assert "Partial content" not in retry[0]["content"]
 
 
+async def test_output_retry_budget_survives_provider_fallback(caplog):
+    requests = []
+    rejected = "private invalid completion"
+
+    def respond(request):
+        host = request.url.host
+        requests.append(host)
+        if host == "api.groq.com" and len(requests) == 1:
+            return completion(rejected)
+        assert b"failed validation" in request.content
+        assert rejected.encode() not in request.content
+        if host == "api.groq.com":
+            return httpx.Response(503)
+        return completion('{"note":123}')
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with pytest.raises(InvalidAgentOutput, match="Retry the round"):
+            await dummy(LLMRouter(client, uuid4()))
+
+    assert requests == [
+        "api.groq.com",
+        "api.groq.com",
+        "generativelanguage.googleapis.com",
+    ]
+    assert rejected not in caplog.text
+
+
 @pytest.mark.parametrize("boundary", ["input", "output"])
 async def test_scope_guard_rejects_and_logs_only_metadata(boundary, caplog):
     blocked = "da\u200bhej"

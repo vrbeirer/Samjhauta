@@ -10,7 +10,7 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -22,7 +22,19 @@ jobs:
         run: python -m pip install -r backend/requirements-dev.txt
       - name: Lint
         run: python -m ruff check backend
-      - name: Test
-        run: python -m pytest
+      - name: Start local Supabase and Mailpit
+        run: >-
+          npx --yes supabase@3.4.0 start --exclude
+          realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+          > /dev/null
+      - name: Test with local Supabase integration enabled
+        run: |
+          local_supabase="$(npx --yes supabase@3.4.0 status -o json)"
+          export RUN_SUPABASE_INTEGRATION=1
+          SUPABASE_URL="$(jq -er '.API_URL | select(. == "http://127.0.0.1:54321")' <<< "$local_supabase")"
+          SUPABASE_PUBLISHABLE_KEY="$(jq -er '.PUBLISHABLE_KEY' <<< "$local_supabase")"
+          SUPABASE_SERVICE_ROLE_KEY="$(jq -er '.SECRET_KEY' <<< "$local_supabase")"
+          export SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY
+          python -m pytest -ra
       - name: Audit Python dependencies
         run: pipx run --python "$(command -v python)" --spec pip-audit==2.10.0 pip-audit --strict -r backend/requirements-dev.txt
