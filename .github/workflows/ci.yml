@@ -25,4 +25,4 @@ jobs:
       - name: Test
         run: python -m pytest
       - name: Audit Python dependencies
-        run: python -m pip_audit --strict -r backend/requirements-dev.txt
+        run: pipx run --spec pip-audit==2.10.0 pip-audit --strict -r backend/requirements-dev.txt

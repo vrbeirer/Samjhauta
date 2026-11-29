@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.agents.mediator import NegotiationRound, VenueEstimate, mediate_round
+from backend.agents.routing import OutOfScope
 from backend.agents.schemas import (
     GapReport,
     MediatorNote,
@@ -22,17 +23,20 @@ def anyio_backend():
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("price_low", "guest_count", "budget_paise", "history_length", "state"),
+    ("price_low", "guest_count", "budget_paise", "history_length", "state", "blocked_call"),
     [
-        (90_000, 80, 60_000, 0, "ACCEPTED"),
-        (90_000, 90, 60_000, 0, None),
-        (90_000, 80, 40_000, 0, None),
-        (110_000, 80, 60_000, 4, "FLAGGED_GAP"),
-        (90_000, 80, 60_000, 5, None),
+        (90_000, 80, 60_000, 0, "ACCEPTED", None),
+        (90_000, 90, 60_000, 0, None, None),
+        (90_000, 80, 40_000, 0, None, None),
+        (110_000, 80, 60_000, 4, "FLAGGED_GAP", None),
+        (90_000, 80, 60_000, 5, None, None),
+        (90_000, 80, 60_000, 0, None, 1),
+        (90_000, 80, 60_000, 0, None, 2),
+        (90_000, 80, 60_000, 0, None, 4),
     ],
 )
 async def test_round_checks_hard_limits_and_stops_at_five(
-    price_low, guest_count, budget_paise, history_length, state
+    price_low, guest_count, budget_paise, history_length, state, blocked_call
 ):
     now = datetime.now(UTC)
     position = SidePosition(
@@ -69,13 +73,16 @@ async def test_round_checks_hard_limits_and_stops_at_five(
         explanation="The quote exceeds the plan allocation.",
     )
     router = AsyncMock()
-    router.run.side_effect = [
+    responses = [
         MediatorProposal(plan=plan),
         reaction,
         reaction,
         note,
         gap,
     ]
+    if blocked_call is not None:
+        responses[blocked_call - 1] = OutOfScope("Rejected output.", "output")
+    router.run.side_effect = responses
     history = [
         NegotiationRound(
             round_number=index,
@@ -98,10 +105,20 @@ async def test_round_checks_hard_limits_and_stops_at_five(
             await mediate_round(router, "Pune", submissions, grounding, history)
         router.run.assert_not_awaited()
         return
+    if blocked_call is not None:
+        with pytest.raises(OutOfScope) as error:
+            await mediate_round(router, "Pune", submissions, grounding, history)
+        assert error.value.boundary == "output"
+        assert router.run.await_count == blocked_call
+        return
 
     result = await mediate_round(router, "Pune", submissions, grounding, history)
     assert result.round_number == history_length + 1
     assert result.terminal_state == state
+    expected_roles = ["mediator", "dulha", "dulhan", "mediator"]
+    if state == "FLAGGED_GAP":
+        expected_roles.append("mediator")
+    assert [call.args[0] for call in router.run.await_args_list] == expected_roles
     assert result.outcome == {"ACCEPTED": plan, "FLAGGED_GAP": gap, None: None}[state]
     if guest_count > position.guest_count or budget_paise < 50_000:
         assert all(not item.accepted for item in result.side_reactions.values())

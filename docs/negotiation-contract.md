@@ -30,6 +30,8 @@ The second submission locks the negotiation row, advances through `BOTH_SIDES_SU
 
 Provider and cache failures can be retried. The worker pauses after three consecutive failed attempts at a step. Both members can see `run_retryable` on the negotiation detail and can resume a paused run with `POST /start`, which keeps the same run ID.
 
+Each round uses a CrewAI Flow to generate a proposal, collect both side agents' reactions, and finalize the result. The worker owns retries and stores completed rounds in Supabase. CrewAI telemetry and tracing are disabled.
+
 For v1, the city is agreed at session creation and stays fixed for that attempt. Each side provides a maximum contribution, a guest range, and required functions. Venue preference and flexibility notes can guide selection within those bounds. An accepted plan needs both side agents to accept the same proposal. The backend verifies both sides' hard limits and the cached price range for each function at the proposed venue type. The fifth committed round ends with a gap report if no valid plan is accepted.
 
 ## Agent boundary

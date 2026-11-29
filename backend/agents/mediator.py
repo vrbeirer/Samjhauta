@@ -1,3 +1,4 @@
+import os
 from typing import Literal
 
 from pydantic import BaseModel
@@ -15,6 +16,10 @@ from backend.agents.schemas import (
 )
 from backend.contracts import Side
 from backend.submissions import SideSubmission
+
+# Disable telemetry before CrewAI creates its event listeners.
+os.environ["CREWAI_DISABLE_TELEMETRY"] = "true"
+from crewai.flow.flow import Flow, listen, start  # noqa: E402
 
 MAX_ROUNDS = 5
 
@@ -90,83 +95,113 @@ async def mediate_round(
     if round_number > MAX_ROUNDS:
         raise ValueError("The negotiation round limit has been reached.")
 
-    positions = {
-        side: value.model_dump(mode="json", exclude={"submitted_at"})
-        for side, value in submissions.items()
-    }
-    context = {
-        "city": city,
-        "round_number": round_number,
-        "submissions": positions,
-        "vendor_estimates": [quote.model_dump(mode="json") for quote in grounding],
-        "past_rounds": [item.model_dump(mode="json") for item in history],
-    }
-    proposal = await router.run(
-        "mediator",
-        "Propose a feasible wedding logistics plan using only priced functions at one quoted venue type. "
-        "Respect each side's stated contribution limit, guest range, and required functions. "
-        "If their constraints conflict, propose the closest grounded plan for the sides to consider.",
-        context,
-        MediatorProposal,
-    )
-    plan = proposal.plan
-    plan_data = plan.model_dump(mode="json")
-    reactions: dict[Side, SideReaction] = {}
-    for side, position in positions.items():
-        reaction = await router.run(
-            side,
-            "Assess this exact proposal for your side. Accept only if it fits your submission. "
-            "Explain any tradeoffs or conflicts in wedding logistics terms.",
-            {"city": city, "submission": position, "proposal": plan_data},
-            SideReaction,
-        )
-        violations = side_conflicts(plan, submissions[side])
-        if violations:
-            reason = ", ".join(item.replace("_", " ") for item in violations)
-            reaction = reaction.model_copy(
-                update={
-                    "accepted": False,
-                    "reason": f"The proposal exceeds the submitted limits for {reason}.",
-                }
-            )
-        reactions[side] = reaction
+    flow = NegotiationRoundFlow(router, city, submissions, grounding, history)
+    await flow.kickoff_async()
+    return flow.completed
 
-    conflicts = proposal_conflicts(plan, submissions, grounding)
-    accepted = not conflicts and all(
-        reaction.accepted for reaction in reactions.values()
-    )
-    summary = {
-        **context,
-        "proposal": plan_data,
-        "side_reactions": {
-            side: reaction.model_dump(mode="json")
-            for side, reaction in reactions.items()
-        },
-        "hard_conflicts": conflicts,
-        "accepted": accepted,
-    }
-    note = await router.run(
-        "mediator",
-        "Summarize what changed and what remains unresolved. Use the supplied acceptance result.",
-        summary,
-        MediatorNote,
-    )
-    checkpoint = RoundCheckpoint(
-        round_number=round_number,
-        proposal=plan,
-        side_reactions=reactions,
-        mediator_note=note.note,
-    )
-    if accepted:
-        checkpoint.terminal_state = "ACCEPTED"
-        checkpoint.outcome = plan
-    elif round_number == MAX_ROUNDS:
-        checkpoint.terminal_state = "FLAGGED_GAP"
-        checkpoint.outcome = await router.run(
+
+class NegotiationRoundFlow(Flow):
+    def __init__(
+        self,
+        router: LLMRouter,
+        city: str,
+        submissions: dict[Side, SideSubmission],
+        grounding: list[VenueEstimate],
+        history: list[NegotiationRound],
+    ) -> None:
+        super().__init__(tracing=False, suppress_flow_events=True, checkpoint=False)
+        self.router = router
+        self.city = city
+        self.submissions = submissions
+        self.grounding = grounding
+        self.round_number = len(history) + 1
+        self.positions = {
+            side: value.model_dump(mode="json", exclude={"submitted_at"})
+            for side, value in submissions.items()
+        }
+        self.context = {
+            "city": city,
+            "round_number": self.round_number,
+            "submissions": self.positions,
+            "vendor_estimates": [quote.model_dump(mode="json") for quote in grounding],
+            "past_rounds": [item.model_dump(mode="json") for item in history],
+        }
+        self.reactions: dict[Side, SideReaction] = {}
+        self.plan: Plan
+        self.completed: RoundCheckpoint
+
+    @start()
+    async def propose(self) -> None:
+        proposal = await self.router.run(
             "mediator",
-            "Explain the documented differences that prevented agreement. Use the submissions, "
-            "known proposal conflicts, and side reactions as evidence. Do not invent constraints.",
-            summary,
-            GapReport,
+            "Propose a feasible wedding logistics plan using only priced functions at one quoted venue type. "
+            "Respect each side's stated contribution limit, guest range, and required functions. "
+            "If their constraints conflict, propose the closest grounded plan for the sides to consider.",
+            self.context,
+            MediatorProposal,
         )
-    return checkpoint
+        self.plan = proposal.plan
+
+    @listen(propose)
+    async def collect_reactions(self) -> None:
+        plan_data = self.plan.model_dump(mode="json")
+        for side, position in self.positions.items():
+            reaction = await self.router.run(
+                side,
+                "Assess this exact proposal for your side. Accept only if it fits your submission. "
+                "Explain any tradeoffs or conflicts in wedding logistics terms.",
+                {"city": self.city, "submission": position, "proposal": plan_data},
+                SideReaction,
+            )
+            violations = side_conflicts(self.plan, self.submissions[side])
+            if violations:
+                reason = ", ".join(item.replace("_", " ") for item in violations)
+                reaction = reaction.model_copy(
+                    update={
+                        "accepted": False,
+                        "reason": f"The proposal exceeds the submitted limits for {reason}.",
+                    }
+                )
+            self.reactions[side] = reaction
+
+    @listen(collect_reactions)
+    async def finalize(self) -> None:
+        conflicts = proposal_conflicts(self.plan, self.submissions, self.grounding)
+        accepted = not conflicts and all(
+            reaction.accepted for reaction in self.reactions.values()
+        )
+        summary = {
+            **self.context,
+            "proposal": self.plan.model_dump(mode="json"),
+            "side_reactions": {
+                side: reaction.model_dump(mode="json")
+                for side, reaction in self.reactions.items()
+            },
+            "hard_conflicts": conflicts,
+            "accepted": accepted,
+        }
+        note = await self.router.run(
+            "mediator",
+            "Summarize what changed and what remains unresolved. Use the supplied acceptance result.",
+            summary,
+            MediatorNote,
+        )
+        checkpoint = RoundCheckpoint(
+            round_number=self.round_number,
+            proposal=self.plan,
+            side_reactions=self.reactions,
+            mediator_note=note.note,
+        )
+        if accepted:
+            checkpoint.terminal_state = "ACCEPTED"
+            checkpoint.outcome = self.plan
+        elif self.round_number == MAX_ROUNDS:
+            checkpoint.terminal_state = "FLAGGED_GAP"
+            checkpoint.outcome = await self.router.run(
+                "mediator",
+                "Explain the documented differences that prevented agreement. Use the submissions, "
+                "known proposal conflicts, and side reactions as evidence. Do not invent constraints.",
+                summary,
+                GapReport,
+            )
+        self.completed = checkpoint
