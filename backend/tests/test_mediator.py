@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.agents.mediator import NegotiationRound, VenueEstimate, mediate_round
+from backend.agents.mediator import NegotiationRound, mediate_round
 from backend.agents.routing import OutOfScope
 from backend.agents.schemas import (
     GapReport,
@@ -12,6 +12,7 @@ from backend.agents.schemas import (
     Plan,
     SidePosition,
     SideReaction,
+    VenueEstimate,
 )
 from backend.submissions import SideSubmission
 
@@ -23,7 +24,14 @@ def anyio_backend():
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("price_low", "guest_count", "budget_paise", "history_length", "state", "blocked_call"),
+    (
+        "price_low",
+        "guest_count",
+        "budget_paise",
+        "history_length",
+        "state",
+        "blocked_call",
+    ),
     [
         (90_000, 80, 60_000, 0, "ACCEPTED", None),
         (90_000, 90, 60_000, 0, None, None),
@@ -33,12 +41,15 @@ def anyio_backend():
         (90_000, 80, 60_000, 0, None, 1),
         (90_000, 80, 60_000, 0, None, 2),
         (90_000, 80, 60_000, 0, None, 4),
+        (90_000, 80, 60_000, 1, "ACCEPTED", None),
+        (110_000, 80, 60_000, 1, None, None),
     ],
 )
 async def test_round_checks_hard_limits_and_stops_at_five(
     price_low, guest_count, budget_paise, history_length, state, blocked_call
 ):
     now = datetime.now(UTC)
+    venue_switch = history_length == 1
     position = SidePosition(
         budget_paise=budget_paise,
         functions=["wedding"],
@@ -62,7 +73,7 @@ async def test_round_checks_hard_limits_and_stops_at_five(
         dulha_contribution_paise=50_000,
         dulhan_contribution_paise=50_000,
         guest_count=guest_count,
-        venue_type="Hall",
+        venue_type="Terrace" if venue_switch else "Hall",
     )
     reaction = SideReaction(
         accepted=True, position=position, reason="We considered the proposal."
@@ -86,7 +97,7 @@ async def test_round_checks_hard_limits_and_stops_at_five(
     history = [
         NegotiationRound(
             round_number=index,
-            proposal=plan,
+            proposal=plan.model_copy(update={"venue_type": "Hall"}),
             side_reactions={},
             mediator_note=note.note,
         )
@@ -100,6 +111,15 @@ async def test_round_checks_hard_limits_and_stops_at_five(
             source_updated_at=now,
         )
     ]
+    if venue_switch:
+        grounding = [
+            grounding[0].model_copy(
+                update={"estimated_cost_range_paise": (90_000, 140_000)}
+            ),
+            grounding[0].model_copy(
+                update={"venue_type": "Terrace", "cost_basis": "venue_rental"}
+            ),
+        ]
     if history_length == 5:
         with pytest.raises(ValueError, match="round limit"):
             await mediate_round(router, "Pune", submissions, grounding, history)
@@ -119,6 +139,14 @@ async def test_round_checks_hard_limits_and_stops_at_five(
     if state == "FLAGGED_GAP":
         expected_roles.append("mediator")
     assert [call.args[0] for call in router.run.await_args_list] == expected_roles
-    assert result.outcome == {"ACCEPTED": plan, "FLAGGED_GAP": gap, None: None}[state]
+    expected_plan = plan
+    if venue_switch:
+        expected_plan = plan.model_copy(update={"cost_basis": "venue_rental"})
+        estimates = router.run.await_args_list[1].args[2]["vendor_estimates"]
+        assert [quote["venue_type"] for quote in estimates] == ["Terrace"]
+    assert (
+        result.outcome
+        == {"ACCEPTED": expected_plan, "FLAGGED_GAP": gap, None: None}[state]
+    )
     if guest_count > position.guest_count or budget_paise < 50_000:
         assert all(not item.accepted for item in result.side_reactions.values())

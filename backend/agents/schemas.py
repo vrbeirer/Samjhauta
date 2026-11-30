@@ -22,6 +22,7 @@ Note = Annotated[
     ),
 ]
 Constraint = Literal["budget", "functions", "guest_count", "venue"]
+CostBasis = Literal["function_estimate", "venue_rental"]
 
 
 class AgentOutput(BaseModel):
@@ -61,6 +62,13 @@ class VendorEstimate(AgentOutput):
         return self
 
 
+class VenueEstimate(VendorEstimate):
+    venue_type: Venue
+    source: str | None = None
+    expires_at: AwareDatetime | None = None
+    cost_basis: CostBasis = "function_estimate"
+
+
 class Plan(AgentOutput):
     allocations_paise: Annotated[
         dict[WeddingFunction, Paise], Field(min_length=1, max_length=4)
@@ -70,6 +78,7 @@ class Plan(AgentOutput):
     total_paise: BudgetPaise
     guest_count: GuestCount
     venue_type: Venue
+    cost_basis: CostBasis = "function_estimate"
 
     @model_validator(mode="after")
     def balanced_costs(self) -> Self:

@@ -27,6 +27,8 @@ jobs:
           npx --yes supabase@3.4.0 start --exclude
           realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
           > /dev/null
+      - name: Test database policies and refresh claims
+        run: npx --yes supabase@3.4.0 test db
       - name: Test with local Supabase integration enabled
         run: |
           local_supabase="$(npx --yes supabase@3.4.0 status -o json)"

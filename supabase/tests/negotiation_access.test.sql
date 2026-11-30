@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(35);
+select plan(40);
 
 insert into auth.users (id, email, email_confirmed_at) values
     ('10000000-0000-0000-0000-000000000001', 'creator@example.test', now()),
@@ -9,6 +9,12 @@ insert into auth.users (id, email, email_confirmed_at) values
     ('10000000-0000-0000-0000-000000000003', 'outsider@example.test', now());
 
 set local role service_role;
+select is(public.claim_vendor_refresh('test-source'), 0, 'server can claim the first price refresh');
+select is(public.claim_vendor_refresh('test-source'), null::integer, 'a price refresh can hold only one claim');
+update public.vendor_price_refresh
+set suspended = true, next_attempt_at = now() - interval '1 hour'
+where source = 'test-source';
+select is(public.claim_vendor_refresh('test-source'), null::integer, 'a suspended source stays suspended after backoff');
 select lives_ok($test$
     select public.create_negotiation(
         '10000000-0000-0000-0000-000000000001', 'Pune', 'dulhan',
@@ -67,6 +73,8 @@ select is((select count(*) from negotiation_rounds), 0::bigint, 'early rounds ar
 select throws_ok('select creation_key from negotiations', '42501', null, 'creation keys are private');
 select throws_ok('select * from negotiation_invites', '42501', null, 'invite digests are private');
 select throws_ok('select * from vendor_price_cache', '42501', null, 'vendor cache is internal');
+select throws_ok('select * from vendor_price_refresh', '42501', null, 'refresh state is internal');
+select throws_ok('select public.claim_vendor_refresh(''test-source'')', '42501', null, 'members cannot claim refresh jobs');
 select throws_ok('select * from audit_log', '42501', null, 'audit log is internal');
 select throws_ok('select * from negotiation_runs', '42501', null, 'the run lease and grounding are internal');
 select throws_ok('select * from submission_replays', '42501', null, 'historical submissions are internal');

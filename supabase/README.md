@@ -13,6 +13,14 @@ Apply pending migrations locally with `npx supabase@3.4.0 migration up`. Run `py
 
 For local testing with synthetic data and configured provider keys, `python -m backend.worker` runs the database-backed worker separately from Uvicorn. It reads the existing vendor cache. A second authenticated member and usable price records must exist for the run to proceed. Use the scripted integration tests for verification without provider credentials.
 
+## Vendor price refresh
+
+With the local Supabase URL and backend secret key configured, run `python -m backend.vendor_refresh` from the repository root. The Mumbai pilot takes the lowest and highest standard full-day rents from Panjiwadi's published banquet packages. The same rental range applies to the four supported functions. It covers hall rent before GST and excludes catering, décor, deposits, availability, and other charges. [Panjiwadi tariffs](https://www.panjiwadi.com/tariff-packages.html) · [Panjiwadi's supported events](https://www.panjiwadi.com/about-panjiwadi.html) · [Panjiwadi robots.txt](https://www.panjiwadi.com/robots.txt)
+
+Run the command in a separate hourly scheduled job (for example, cron expression `17 * * * *`). A successful refresh makes the next fetch due in seven days. The database admits one job per source at a time. A network or parsing failure retains the previous cache rows and backs off for one to 24 hours, or longer if the source requests it. A robots denial, access block, or redirect suspends the source. After reviewing the source and confirming its rules and terms allow the job, remove its row from `public.vendor_price_refresh` to make the next scheduled attempt eligible. Keep the corresponding rows in `public.vendor_price_cache`.
+
+Use `python -m backend.vendor_mcp` for an internal stdio MCP server with the same backend settings. Its read-only `lookup_vendor_prices` tool accepts `{"lookup":{"city":"Mumbai","functions":["wedding"],"venue_type":"Banquet hall"}}`. It returns coverage status, integer paise bands, source URLs, fetch times, and expiry dates. The tool and worker read the same cache. The worker saves the initial estimates on the run and uses the proposed venue's estimates from that snapshot in each round. A successful refresh never changes an in-progress run's quotes.
+
 ## Auth setup
 
 - Supabase Auth issues and verifies signup and recovery codes. Clients call `signUp`, then `verifyOtp` with type `email`, and use `signInWithPassword` for later sign-ins. For recovery, call `resetPasswordForEmail`, verify the code with type `recovery`, and call `updateUser` with the new password. [Supabase password auth](https://supabase.com/docs/guides/auth/passwords) · [Supabase OTP verification](https://supabase.com/docs/reference/javascript/auth-verifyotp)

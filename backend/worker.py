@@ -6,9 +6,7 @@ from uuid import UUID
 
 import httpx
 from pydantic import (
-    AwareDatetime,
     BaseModel,
-    ConfigDict,
     Field,
     TypeAdapter,
     ValidationError,
@@ -18,7 +16,6 @@ from pydantic import (
 from backend.agents.mediator import (
     MAX_ROUNDS,
     NegotiationRound,
-    VenueEstimate,
     mediate_round,
 )
 from backend.agents.routing import (
@@ -27,29 +24,22 @@ from backend.agents.routing import (
     LLMRouter,
     OutOfScope,
 )
-from backend.agents.schemas import Paise, Venue
-from backend.contracts import Side, WeddingFunction
+from backend.agents.schemas import VenueEstimate
+from backend.contracts import Side
 from backend.submissions import SideSubmission
 from backend.supabase import server_headers, supabase_client
+from backend.vendor_pricing import (
+    GroundingUnavailable,
+    PricingLookup,
+    VendorPage,
+    cached_prices,
+    covers_functions,
+)
 
 logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 2
 STEP_TIMEOUT_SECONDS = 120
-VendorPage = TypeAdapter(list[VenueEstimate])
 Result = TypeVar("Result")
-
-
-class VendorCacheRow(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    venue_type: Venue
-    function: WeddingFunction
-    price_low_paise: Paise
-    price_high_paise: Paise
-    fetched_at: AwareDatetime
-
-
-CachePage = TypeAdapter(list[VendorCacheRow])
 
 
 class ClaimedRun(BaseModel):
@@ -73,10 +63,6 @@ class ClaimedRun(BaseModel):
         return self
 
 
-class GroundingUnavailable(RuntimeError):
-    """The vendor cache has insufficient coverage for the submitted functions."""
-
-
 async def rpc(
     database: httpx.AsyncClient, name: str, data: dict, result: TypeAdapter[Result]
 ) -> Result:
@@ -90,35 +76,16 @@ async def rpc(
 async def vendor_grounding(
     database: httpx.AsyncClient, run: ClaimedRun
 ) -> list[VenueEstimate]:
-    functions = {function for item in run.submissions for function in item.functions}
-    # Keep the newest available quoted band per venue and function, including stale prices.
-    response = await database.get(
-        "/rest/v1/vendor_price_cache",
-        headers=server_headers(),
-        params={
-            "city": f"eq.{run.city}",
-            "function": f"in.({','.join(sorted(functions))})",
-            "select": "function,venue_type,price_low_paise,price_high_paise,fetched_at",
-            "order": "fetched_at.desc,venue_type.asc,function.asc,source.asc",
-            "limit": "100",
-        },
+    functions = sorted(
+        {function for item in run.submissions for function in item.functions}
     )
-    response.raise_for_status()
-    by_venue: dict[tuple[str, WeddingFunction], VenueEstimate] = {}
-    for row in CachePage.validate_json(response.content):
-        key = (row.venue_type, row.function)
-        if key not in by_venue:
-            by_venue[key] = VenueEstimate(
-                venue_type=row.venue_type,
-                function=row.function,
-                estimated_cost_range_paise=(row.price_low_paise, row.price_high_paise),
-                source_updated_at=row.fetched_at,
-            )
-    estimates = list(by_venue.values())
+    estimates = await cached_prices(
+        database, PricingLookup(city=run.city, functions=functions)
+    )
     required = {
         function for item in run.submissions for function in item.required_functions
     }
-    if not estimates or not required <= {item.function for item in estimates}:
+    if not covers_functions(estimates, required):
         raise GroundingUnavailable(
             "Vendor pricing is unavailable for one or more required functions."
         )

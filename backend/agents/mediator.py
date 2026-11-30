@@ -11,8 +11,7 @@ from backend.agents.schemas import (
     MediatorProposal,
     Plan,
     SideReaction,
-    VendorEstimate,
-    Venue,
+    VenueEstimate,
 )
 from backend.contracts import Side
 from backend.submissions import SideSubmission
@@ -22,10 +21,6 @@ os.environ["CREWAI_DISABLE_TELEMETRY"] = "true"
 from crewai.flow.flow import Flow, listen, start  # noqa: E402
 
 MAX_ROUNDS = 5
-
-
-class VenueEstimate(VendorEstimate):
-    venue_type: Venue
 
 
 class NegotiationRound(BaseModel):
@@ -57,7 +52,9 @@ def side_conflicts(plan: Plan, submission: SideSubmission) -> list[Constraint]:
 
 
 def proposal_conflicts(
-    plan: Plan, submissions: dict[Side, SideSubmission], grounding: list[VenueEstimate]
+    plan: Plan,
+    submissions: dict[Side, SideSubmission],
+    venue_quotes: list[VenueEstimate],
 ) -> list[Constraint]:
     conflicts = {
         item
@@ -69,10 +66,10 @@ def proposal_conflicts(
     }
     if not plan.allocations_paise.keys() <= requested:
         conflicts.add("functions")
-    venue_quotes = [quote for quote in grounding if quote.venue_type == plan.venue_type]
     if any(
         not any(
             quote.function == function
+            and quote.cost_basis == plan.cost_basis
             and quote.estimated_cost_range_paise[0]
             <= allocation
             <= quote.estimated_cost_range_paise[1]
@@ -135,12 +132,22 @@ class NegotiationRoundFlow(Flow):
         proposal = await self.router.run(
             "mediator",
             "Propose a feasible wedding logistics plan using only priced functions at one quoted venue type. "
+            "Use one cost basis. Venue rental prices cover published hall rent only. "
             "Respect each side's stated contribution limit, guest range, and required functions. "
             "If their constraints conflict, propose the closest grounded plan for the sides to consider.",
             self.context,
             MediatorProposal,
         )
+        self.venue_quotes = [
+            quote
+            for quote in self.grounding
+            if quote.venue_type == proposal.plan.venue_type
+            and quote.function in proposal.plan.allocations_paise
+        ]
+        bases = {quote.cost_basis for quote in self.venue_quotes}
         self.plan = proposal.plan
+        if len(bases) == 1:
+            self.plan = self.plan.model_copy(update={"cost_basis": bases.pop()})
 
     @listen(propose)
     async def collect_reactions(self) -> None:
@@ -150,7 +157,14 @@ class NegotiationRoundFlow(Flow):
                 side,
                 "Assess this exact proposal for your side. Accept only if it fits your submission. "
                 "Explain any tradeoffs or conflicts in wedding logistics terms.",
-                {"city": self.city, "submission": position, "proposal": plan_data},
+                {
+                    "city": self.city,
+                    "submission": position,
+                    "proposal": plan_data,
+                    "vendor_estimates": [
+                        quote.model_dump(mode="json") for quote in self.venue_quotes
+                    ],
+                },
                 SideReaction,
             )
             violations = side_conflicts(self.plan, self.submissions[side])
@@ -166,7 +180,7 @@ class NegotiationRoundFlow(Flow):
 
     @listen(collect_reactions)
     async def finalize(self) -> None:
-        conflicts = proposal_conflicts(self.plan, self.submissions, self.grounding)
+        conflicts = proposal_conflicts(self.plan, self.submissions, self.venue_quotes)
         accepted = not conflicts and all(
             reaction.accepted for reaction in self.reactions.values()
         )

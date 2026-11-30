@@ -15,7 +15,8 @@ Use UUIDs for negotiations and user references, `timestamptz` for timestamps, an
 | `submission_replays` | Server-only original response and request hash for each caller's submission idempotency key. Deleted with its negotiation. |
 | `negotiation_runs` | One server-only claim per negotiation, with a renewable lease, retry schedule, and persisted grounding snapshot. |
 | `negotiation_rounds` | `negotiation_id`, positive `round_number`, validated proposal and side reactions as JSON, `mediator_note`, and `created_at`. Primary key on negotiation and round number. |
-| `vendor_price_cache` | `city`, `function`, `venue_type`, source URL, `price_low_paise`, `price_high_paise`, `fetched_at`, and `expires_at`. Key on city, function, venue type, and source. Require ordered nonnegative bounds and expiry after fetch. |
+| `vendor_price_cache` | `city`, `function`, `venue_type`, source URL, `price_low_paise`, `price_high_paise`, `cost_basis`, `fetched_at`, and `expires_at`. Key on city, function, venue type, and source. Require ordered nonnegative bounds and expiry after fetch. |
+| `vendor_price_refresh` | Server-only schedule and suspension state per source. |
 | `audit_log` | `id`, `negotiation_id`, `event_type`, redacted `payload`, and `created_at`. Index on negotiation and timestamp. Reserve access for internal operations. |
 
 An invite becomes membership only when a different signed-in user redeems a live token. Lock the invite and negotiation during redemption and write the membership and redemption in one transaction. Store only a token digest. Keep any browser invite token out of query strings and send it in the join request body.
@@ -29,6 +30,8 @@ Use verified Supabase Auth user IDs for membership and enable RLS wherever table
 The second submission locks the negotiation row, advances through `BOTH_SIDES_SUBMITTED` and `VENDOR_GROUNDING`, and creates the run in one transaction. Each transition is recorded in the audit log. The worker claims work only after commit. A worker that restarts resumes from persisted grounding and the last completed round after its lease expires. An expired lease cannot write checkpoints. Commit the terminal round and outcome together.
 
 Provider and cache failures can be retried. The worker pauses after three consecutive failed attempts at a step. Both members can see `run_retryable` on the negotiation detail and can resume a paused run with `POST /start`, which keeps the same run ID.
+
+Before round one, the worker snapshots cached ranges in the negotiation city. A proposal that switches venue types uses the new type's ranges from the same snapshot. For a plan with `cost_basis: "venue_rental"`, allocations, contributions, and `total_paise` cover hall rent. Plans saved before cost basis was introduced use the prior function estimate convention.
 
 Each round uses a CrewAI Flow to generate a proposal, collect both side agents' reactions, and finalize the result. The worker owns retries and stores completed rounds in Supabase. CrewAI telemetry and tracing are disabled.
 
