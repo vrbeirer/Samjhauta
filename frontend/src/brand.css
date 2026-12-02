@@ -1,0 +1,19 @@
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  width: fit-content;
+  color: var(--brand-ink, #642d43);
+  font: 640 1.63rem/1 "Fraunces Variable", Georgia, serif;
+  letter-spacing: -.055em;
+  text-decoration: none;
+}
+.wordmark-period { color: var(--brand-dot, #a34520); }
+.brand-mark {
+  display: inline-block;
+  flex: none;
+  inline-size: 2.2rem;
+  block-size: 2.2rem;
+  background: currentColor;
+  mask: url("/samjhauta.svg") center / contain no-repeat;
+}

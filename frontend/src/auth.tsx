@@ -39,14 +39,15 @@ function authError(error: unknown) {
   }
 }
 
-export function AuthView({ client, invited, session, onReset, callbackError }: {
+export function AuthView({ client, invited, session, onReset, callbackError, startWithSignup }: {
   client: SupabaseClient
   invited: boolean
   session: Session | null
   onReset: (active: boolean) => void
   callbackError: string
+  startWithSignup: boolean
 }) {
-  const [mode, setMode] = useState<Mode>(session && sessionStorage.getItem(resetKey) ? "reset" : "signin")
+  const [mode, setMode] = useState<Mode>(session && sessionStorage.getItem(resetKey) ? "reset" : startWithSignup ? "signup" : "signin")
   const [email, setEmail] = useState("")
   const [error, setError] = useState(callbackError)
   const [notice, setNotice] = useState("")
@@ -152,9 +153,11 @@ export function AuthView({ client, invited, session, onReset, callbackError }: {
   return (
     <div className="auth-layout">
       <section className="auth-sidebar" aria-label="About Samjhauta">
-        <LockKeyhole size={28} strokeWidth={1.5} aria-hidden="true" />
-        <h2>Plan together.<br />Start privately.</h2>
-        <p>Each family sets their budget, guest count, and wedding priorities. Both submissions open for review when the second family saves theirs.</p>
+        <div className="auth-photo" role="img" aria-label="Marigolds and woven silk at an Indian wedding" />
+        <div className="auth-story">
+          <h2>Two families.<br />One wedding.</h2>
+          <p><LockKeyhole size={16} aria-hidden="true" /> Your submission is private until both families have saved theirs.</p>
+        </div>
       </section>
       <section className="auth-panel">
         <div className="stack">

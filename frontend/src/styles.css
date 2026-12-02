@@ -2,45 +2,47 @@
 
 :root {
   font-family: "Geist Variable", system-ui, sans-serif;
+  --display: "Fraunces Variable", Georgia, serif;
   color-scheme: light;
-  --background: #f8fafc;
-  --foreground: #202b26;
-  --card: #ffffff;
-  --primary: #163d32;
-  --primary-foreground: #f8fafc;
-  --primary-hover: #245244;
-  --muted: #50665b;
-  --surface: #dfe9e3;
-  --accent: #bda477;
-  --border: #bdccc3;
-  --control-border: #7b8e83;
-  --ring: #407561;
+  --background: #f8efe4;
+  --foreground: #38202a;
+  --card: #fff9f2;
+  --primary: #642d43;
+  --primary-foreground: #fff7ef;
+  --primary-hover: #793a52;
+  --muted: #65535a;
+  --surface: #f1ded2;
+  --accent: #d2824e;
+  --border: #dac6ba;
+  --control-border: #9b7f83;
+  --ring: #a34328;
   --error: #872f2d;
   --error-surface: #f7e7e4;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #163d32;
-  --foreground: #f8fafc;
-  --card: #202b26;
-  --primary: #dfe9e3;
-  --primary-foreground: #163d32;
-  --primary-hover: #f8fafc;
-  --muted: #cbddd2;
-  --surface: #2b493c;
-  --accent: #bda477;
-  --border: #668377;
-  --control-border: #668377;
-  --ring: #d6c39e;
+  --background: #291c23;
+  --foreground: #fff5eb;
+  --card: #382732;
+  --primary: #f3c7ac;
+  --primary-foreground: #38202a;
+  --primary-hover: #ffe0cc;
+  --muted: #ddc8cd;
+  --surface: #49303e;
+  --accent: #efad78;
+  --border: #654c5a;
+  --control-border: #a08291;
+  --ring: #f2bc9d;
+  --brand-dot: #efad78;
   --error: #ffd9d3;
   --error-surface: #532c2b;
 }
 
 body { margin: 0; background: var(--background); color: var(--foreground); font-size: 1rem; line-height: 1.5; }
 h1, h2, h3 { font-weight: 600; text-wrap: balance; letter-spacing: -.025em; }
-h1 { font-size: 2.25rem; line-height: 2.5rem; }
-h2 { font-size: 1.25rem; line-height: 1.75rem; }
+h1 { font: 500 2.5rem/1.05 var(--display); letter-spacing: -.055em; }
+h2 { font: 530 1.5rem/1.2 var(--display); letter-spacing: -.038em; }
 h3 { font-size: 1rem; line-height: 1.5rem; }
 p { text-wrap: pretty; }
 button, a, input, textarea, select { outline-offset: 4px; }
@@ -54,8 +56,7 @@ svg { flex: none; }
 .skip-link:focus { transform: none; }
 .site-header { background: var(--card); border-bottom: 1px solid var(--border); }
 .site-inner { max-width: 72rem; padding: 12px 24px; margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.wordmark { display: inline-flex; align-items: center; gap: 8px; font-size: 1.25rem; font-weight: 600; letter-spacing: -.04em; }
-.brand-mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; background: #163d32; color: #f8fafc; border: 1px solid var(--accent); }
+.site-header .wordmark { color: var(--primary); }
 .header-actions, .button-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .page { width: min(100%, 72rem); margin: auto; padding: 48px 24px 80px; }
 .page-heading { display: grid; gap: 8px; margin-bottom: 24px; }
@@ -86,10 +87,12 @@ label { display: grid; gap: 4px; font-size: .875rem; font-weight: 500; line-heig
 textarea.control { resize: vertical; }
 
 .auth-layout { display: grid; gap: 0; max-width: 56rem; margin-inline: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--card); overflow: hidden; }
-.auth-sidebar { padding: 32px 24px; background: #163d32; color: #f8fafc; display: grid; gap: 16px; align-content: center; }
-.auth-sidebar svg { color: var(--accent); }
-.auth-sidebar h2 { font-size: 1.875rem; line-height: 2.25rem; }
-.auth-sidebar p { max-width: 30ch; color: #dfe9e3; }
+.auth-sidebar { position: relative; overflow: clip; background: #642d43; color: #fff7ef; display: flex; flex-direction: column; justify-content: flex-end; }
+.auth-photo { flex: 1; min-height: 12rem; background: #ba8665 url("/wedding-table-small.webp") center 58% / cover no-repeat; }
+.auth-story { display: grid; gap: 16px; padding: 24px 32px; }
+.auth-story svg { color: #edb483; margin-top: 4px; }
+.auth-story h2 { font-size: 2.4rem; line-height: 1; }
+.auth-story p { display: flex; align-items: flex-start; gap: 8px; color: #f4d9d3; font-size: .875rem; }
 .auth-panel { display: grid; align-content: center; gap: 16px; padding: 24px; min-width: 0; }
 .auth-panel h1 { overflow-wrap: anywhere; }
 .divider { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .875rem; }
@@ -130,8 +133,9 @@ textarea.control { resize: vertical; }
   .site-inner { padding-inline: 32px; }
   .page { padding-inline: 32px; }
   .auth-layout { grid-template-columns: .9fr 1.1fr; }
-  .auth-sidebar, .auth-panel { padding: 48px; }
-  .auth-sidebar h2 { font-size: 2.25rem; line-height: 2.5rem; }
+  .auth-panel { padding: 48px; }
+  .auth-story { padding: 32px; }
+  .auth-story h2 { font-size: 3rem; }
   .workspace-grid { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 24px; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

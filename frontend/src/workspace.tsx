@@ -235,7 +235,7 @@ export function NegotiationView({ id, token, userId, navigate }: {
   }, [state, submitted, load])
 
   return <>
-    <Button type="button" variant="ghost" className="back-button" onClick={() => navigate("/")}>
+    <Button type="button" variant="ghost" className="back-button" onClick={() => navigate("/app")}>
       <ArrowLeft size={16} aria-hidden="true" /> All negotiations
     </Button>
     <ErrorMessage error={error} />

@@ -43,8 +43,28 @@ async function submitSide(page: Page, budget: string, venue: string) {
   await page.getByRole("button", { name: "Save submission", exact: true }).click()
 }
 
-test("Google sign in starts Supabase PKCE and the callback offers email fallback", async ({ page }) => {
+test("the public homepage works at mobile width with reduced motion", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto("/")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Two families\.\s*One wedding\./)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const hero = page.getByRole("img", { name: /Two hands beside marigolds/ })
+  await expect.poll(() => hero.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await expect(page.locator(".hero-photo")).toHaveCSS("animation-name", "none")
+  await page.getByRole("button", { name: "Set your own priorities" }).click()
+  await expect(page.getByRole("button", { name: "Set your own priorities" })).toHaveAttribute("aria-expanded", "true")
+  const planning = page.getByRole("img", { name: /Two open notebooks/ })
+  await expect.poll(() => planning.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await page.getByText("Who can see our budget?", { exact: true }).click()
+  await expect(page.getByText(/Before both submissions are saved, only your side/)).toBeVisible()
+  await page.getByRole("link", { name: "Start a wedding plan" }).first().click()
+  await expect(page).toHaveURL(/\/signup$/)
+  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible()
+})
+
+test("Google sign in starts Supabase PKCE and the callback offers email fallback", async ({ page }) => {
+  await page.goto("/signin")
   const authorize = page.waitForRequest(request => request.url().startsWith(`${supabase}/auth/v1/authorize?`))
   await page.getByRole("button", { name: "Continue with Google" }).click()
   const query = new URL((await authorize).url()).searchParams
@@ -68,14 +88,18 @@ test("two separately verified families submit privately and unlock together", as
   const admin = { apikey: secret! }
   let negotiationId = ""
   try {
-    await owner.goto("/")
+    await owner.goto("/signin")
     await signUp(owner, emails[0])
     await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
     await owner.getByLabel("Wedding city").fill("Mumbai")
     await owner.getByLabel("Your side").selectOption("dulhan")
+    const created = owner.waitForResponse(response => response.url().endsWith("/api/v1/negotiations") &&
+      response.request().method() === "POST")
     await owner.getByRole("button", { name: "Create negotiation" }).click()
+    const creation = await created
+    expect(creation.ok()).toBeTruthy()
+    negotiationId = (await creation.json()).negotiation.id
     await expect(owner.getByRole("heading", { name: "Dulhan’s side" })).toBeVisible()
-    negotiationId = new URL(owner.url()).pathname.split("/").at(-1)!
     await expect(owner.getByLabel("Invitation link")).toHaveValue(/\/join#token=[a-f0-9]{64}$/)
     const invite = await owner.getByLabel("Invitation link").inputValue()
     await owner.getByRole("button", { name: "Use dark theme" }).click()

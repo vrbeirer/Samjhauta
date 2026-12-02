@@ -1,6 +1,6 @@
 # Samjhauta frontend
 
-The React app handles email and Google sign in, invitations, and private wedding submissions.
+The React app serves the public homepage at `/`, account entry at `/signin` and `/signup`, and the private wedding workspace at `/app`. Home and workspace code load separately.
 
 ## Run locally
 
