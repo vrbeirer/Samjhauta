@@ -1,8 +1,10 @@
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import unicodedata
+from collections.abc import AsyncIterator
 from datetime import datetime
 from ipaddress import IPv6Address, ip_address
 from typing import Annotated, Literal
@@ -10,8 +12,10 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from backend.agents.schemas import GapReport, NegotiationRound, Plan
 from backend.contracts import Side
 from backend.scope import FILTER_VERSION, blocked_filters, trace_filter
 from backend.submissions import SideSubmission, SubmissionInput
@@ -115,6 +119,63 @@ class NegotiationSummary(BaseModel):
 class NegotiationPage(BaseModel):
     items: list[NegotiationSummary]
     next_cursor: UUID | None = None
+
+
+class FreshAttempt(BaseModel):
+    negotiation_id: UUID
+
+
+class AttemptResult(FreshAttempt):
+    replayed: bool
+
+
+class LiveState(BaseModel):
+    state: State
+    run_retryable: bool
+    run_budget_exhausted: bool
+    round_number: int | None
+
+
+class AcceptedOutcome(BaseModel):
+    state: Literal["ACCEPTED"] = "ACCEPTED"
+    outcome: Plan
+
+
+class FlaggedOutcome(BaseModel):
+    state: Literal["FLAGGED_GAP"] = "FLAGGED_GAP"
+    outcome: GapReport
+
+
+Outcome = AcceptedOutcome | FlaggedOutcome
+
+
+class LiveSnapshot(BaseModel):
+    state: State
+    run_retryable: bool
+    run_budget_exhausted: bool
+    negotiation_rounds: list[NegotiationRound]
+    outcome: dict | None
+
+    def progress(self) -> LiveState:
+        return LiveState(
+            state=self.state,
+            run_retryable=self.run_retryable,
+            run_budget_exhausted=self.run_budget_exhausted,
+            round_number=len(self.negotiation_rounds) + 1
+            if self.state == "NEGOTIATING"
+            else None,
+        )
+
+    def terminal(self) -> Outcome | None:
+        if self.state == "ACCEPTED":
+            return AcceptedOutcome(outcome=Plan.model_validate(self.outcome))
+        if self.state == "FLAGGED_GAP":
+            return FlaggedOutcome(outcome=GapReport.model_validate(self.outcome))
+        return None
+
+
+STREAM_INTERVAL_SECONDS = 2
+STREAM_POLLS = 30
 
 
 def invite_secret() -> bytes:
@@ -494,3 +555,122 @@ async def get_negotiation(
         ) from error
     response.headers["Cache-Control"] = "no-store"
     return detail
+
+
+@router.post("/{negotiation_id}/attempts", status_code=201)
+async def create_fresh_attempt(
+    negotiation_id: UUID, user: VerifiedUser, client: Client, response: Response
+) -> FreshAttempt:
+    result = await negotiation_write(
+        client,
+        "create_negotiation_attempt",
+        {"p_previous_id": str(negotiation_id), "p_user_id": str(user.id)},
+    )
+    try:
+        attempt = AttemptResult.model_validate_json(result.content)
+    except ValidationError as error:
+        raise HTTPException(
+            502, "Negotiation service returned an invalid response."
+        ) from error
+    response.status_code = 200 if attempt.replayed else 201
+    response.headers["Cache-Control"] = "no-store"
+    return FreshAttempt(negotiation_id=attempt.negotiation_id)
+
+
+async def live_snapshot(
+    client: httpx.AsyncClient, negotiation_id: UUID, access_token: str
+) -> LiveSnapshot:
+    try:
+        result = await client.get(
+            "/rest/v1/negotiations",
+            headers=user_headers(access_token),
+            params={
+                "id": f"eq.{negotiation_id}",
+                "select": "state,outcome,run_retryable,run_budget_exhausted,negotiation_rounds(round_number,proposal,side_reactions,mediator_note)",
+                "negotiation_rounds.order": "round_number",
+            },
+        )
+        if result.status_code in (401, 403):
+            raise HTTPException(401, "Sign in to continue.")
+        result.raise_for_status()
+        rows = result.json()
+        if rows == []:
+            raise HTTPException(404, "Negotiation unavailable.")
+        snapshot = LiveSnapshot.model_validate(rows[0])
+        # Validate the terminal result before any headers or events reach the browser.
+        snapshot.terminal()
+        return snapshot
+    except httpx.RequestError as error:
+        raise HTTPException(503, "Negotiation service is unavailable.") from error
+    except (httpx.HTTPStatusError, ValueError, IndexError, TypeError) as error:
+        raise HTTPException(
+            502, "Unable to read the negotiation transcript."
+        ) from error
+
+
+@router.get("/{negotiation_id}/outcome")
+async def get_outcome(
+    negotiation_id: UUID,
+    access_token: AccessToken,
+    _user: VerifiedUser,
+    client: Client,
+    response: Response,
+) -> Outcome:
+    snapshot = await live_snapshot(client, negotiation_id, access_token)
+    outcome = snapshot.terminal()
+    if outcome is None:
+        raise HTTPException(409, "The negotiation has no final outcome yet.")
+    response.headers["Cache-Control"] = "no-store"
+    return outcome
+
+
+def sse_event(name: str, payload: BaseModel, event_id: int | None = None) -> str:
+    cursor = f"id: {event_id}\n" if event_id is not None else ""
+    return f"{cursor}event: {name}\ndata: {payload.model_dump_json()}\n\n"
+
+
+@router.get("/{negotiation_id}/events")
+async def negotiation_events(
+    negotiation_id: UUID,
+    request: Request,
+    access_token: AccessToken,
+    _user: VerifiedUser,
+    client: Client,
+    last_event_id: Annotated[int, Header(ge=0, le=5)] = 0,
+) -> StreamingResponse:
+    initial = await live_snapshot(client, negotiation_id, access_token)
+
+    async def stream() -> AsyncIterator[str]:
+        snapshot = initial
+        sent_round = last_event_id
+        progress = None
+        for poll in range(STREAM_POLLS):
+            if await request.is_disconnected():
+                return
+            next_progress = snapshot.progress()
+            if progress != next_progress:
+                progress = next_progress
+                yield sse_event("state", progress)
+            for item in snapshot.negotiation_rounds:
+                if item.round_number > sent_round:
+                    yield sse_event("round", item, item.round_number)
+                    sent_round = item.round_number
+            if terminal := snapshot.terminal():
+                yield sse_event("outcome", terminal)
+                return
+            if snapshot.run_budget_exhausted or poll + 1 == STREAM_POLLS:
+                return
+            if poll and poll % 5 == 0:
+                yield ": heartbeat\n\n"
+            await asyncio.sleep(STREAM_INTERVAL_SECONDS)
+            try:
+                snapshot = await live_snapshot(client, negotiation_id, access_token)
+            except HTTPException:
+                # Reconnection runs the HTTP authorization check again.
+                return
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
+    )

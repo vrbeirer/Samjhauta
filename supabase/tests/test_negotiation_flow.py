@@ -169,6 +169,7 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
     city = f"Sample {uuid4().hex}"
     user_ids = []
     negotiation_id = None
+    successor_id = None
     async with (
         httpx.AsyncClient(
             base_url=AUTH_URL,
@@ -472,7 +473,67 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 "run_id"
             ] == run_id
             assert (await api.get(url, headers=outsider_headers)).status_code == 404
+            for endpoint in ("events", "outcome"):
+                assert (
+                    await api.get(f"{url}/{endpoint}", headers=outsider_headers)
+                ).status_code == 404
+            outcome = (
+                (await api.get(f"{url}/outcome", headers=second_headers))
+                .raise_for_status()
+                .json()
+            )
+            assert outcome == {"state": final["state"], "outcome": final["outcome"]}
+            stream = (
+                await api.get(f"{url}/events", headers=creator_headers)
+            ).raise_for_status()
+            assert stream.headers["content-type"].startswith("text/event-stream")
+            assert "no-store" in stream.headers["cache-control"]
+            frames = stream.text.strip().split("\n\n")
+            assert sum("event: round" in frame for frame in frames) == len(rounds)
+            assert json.loads(frames[-1].split("data: ", 1)[1]) == outcome
+            resumed = (
+                await api.get(
+                    f"{url}/events",
+                    headers={**second_headers, "Last-Event-ID": "1"},
+                )
+            ).raise_for_status()
+            assert "id: 1\n" not in resumed.text
+            assert "id: 2\nevent: round" in resumed.text
+            assert "event: outcome" in resumed.text
+            assert (
+                await api.post(f"{url}/attempts", headers=outsider_headers)
+            ).status_code == 404
+            if gap:
+                own, other = await asyncio.gather(
+                    api.post(f"{url}/attempts", headers=creator_headers),
+                    peer_api.post(f"{url}/attempts", headers=second_headers),
+                )
+                assert sorted([own.status_code, other.status_code]) == [200, 201]
+                successor_id = own.json()["negotiation_id"]
+                assert other.json()["negotiation_id"] == successor_id
+                retry_url = f"{base}/{successor_id}"
+                for auth, side in (
+                    (creator_headers, "dulhan"),
+                    (second_headers, "dulha"),
+                ):
+                    fresh = (
+                        (await api.get(retry_url, headers=auth))
+                        .raise_for_status()
+                        .json()
+                    )
+                    assert fresh["previous_attempt_id"] == negotiation_id
+                    assert fresh["side"] == side and fresh["state"] == "CREATED"
+                    assert fresh["submissions"] == [] and fresh["outcome"] is None
+                assert (
+                    await api.get(retry_url, headers=outsider_headers)
+                ).status_code == 404
+                assert (
+                    await api.get(f"{retry_url}/outcome", headers=creator_headers)
+                ).status_code == 409
             if not gap:
+                assert (
+                    await api.post(f"{url}/attempts", headers=creator_headers)
+                ).status_code == 409
                 limited = await asyncio.gather(
                     *[
                         quota_api.post(f"{url}/start", headers=creator_headers)
@@ -488,6 +549,12 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 assert sum(response.status_code == 429 for response in limited) == 1
                 assert sum(response.is_success for response in limited) == 10
         finally:
+            if successor_id:
+                (
+                    await db.delete(
+                        "/rest/v1/negotiations", params={"id": f"eq.{successor_id}"}
+                    )
+                ).raise_for_status()
             if negotiation_id:
                 (
                     await db.delete(

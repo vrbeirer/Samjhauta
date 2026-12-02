@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(43);
+select plan(44);
 
 insert into auth.users (id, email, email_confirmed_at) values
     ('10000000-0000-0000-0000-000000000001', 'creator@example.test', now()),
@@ -79,6 +79,7 @@ select throws_ok('select * from audit_log', '42501', null, 'audit log is interna
 select throws_ok('select * from negotiation_runs', '42501', null, 'the run lease and grounding are internal');
 select throws_ok('select * from submission_replays', '42501', null, 'historical submissions are internal');
 select throws_ok('select public.start_negotiation(null, null)', '42501', null, 'clients cannot claim runs directly');
+select throws_ok('select public.create_negotiation_attempt(null, null)', '42501', null, 'clients cannot create a linked attempt directly');
 select throws_ok('select public.redeem_negotiation_invite(null, null)', '42501', null, 'clients cannot bypass invite authentication');
 select throws_ok('select public.read_creator_invite(null, null)', '42501', null, 'clients cannot read invite metadata directly');
 select throws_ok('select public.revoke_creator_invite(null, null)', '42501', null, 'clients cannot bypass revocation authorization');

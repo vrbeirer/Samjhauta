@@ -3,12 +3,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.agents.mediator import NegotiationRound, mediate_round
+from backend.agents.mediator import mediate_round
 from backend.agents.routing import OutOfScope
 from backend.agents.schemas import (
     GapReport,
     MediatorNote,
     MediatorProposal,
+    NegotiationRound,
     Plan,
     SidePosition,
     SideReaction,
@@ -98,7 +99,7 @@ async def test_round_checks_hard_limits_and_stops_at_five(
         NegotiationRound(
             round_number=index,
             proposal=plan.model_copy(update={"venue_type": "Hall"}),
-            side_reactions={},
+            side_reactions={"dulha": reaction, "dulhan": reaction},
             mediator_note=note.note,
         )
         for index in range(1, history_length + 1)

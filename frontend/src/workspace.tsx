@@ -1,7 +1,8 @@
 import { ArrowLeft, ArrowRight, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { ApiError, api, message, sideName, stateName, type Invite, type Negotiation, type Side, type Summary } from "./api"
+import { ApiError, api, message, sideName, stateName, type Invite, type Negotiation, type Side, type Submission, type Summary } from "./api"
 import { SubmissionForm, SubmissionSummary } from "./submission"
+import { Transcript } from "./transcript"
 import { Button, ErrorMessage, Input } from "./ui"
 
 export function Dashboard({ token, navigate }: { token: string; navigate: (path: string) => void }) {
@@ -188,6 +189,7 @@ export function NegotiationView({ id, token, userId, navigate }: {
   id: string; token: string; userId: string; navigate: (path: string) => void
 }) {
   const [negotiation, setNegotiation] = useState<Negotiation | null>(null)
+  const [draft, setDraft] = useState<Submission>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [inviteVersion, setInviteVersion] = useState(0)
@@ -196,7 +198,13 @@ export function NegotiationView({ id, token, userId, navigate }: {
     const request = ++requestVersion.current
     try {
       const data = await api<Negotiation>(token, `/negotiations/${id}`, { signal })
+      let prior: Submission | undefined
+      if (data.state === "CREATED" && data.previous_attempt_id && data.submissions.length === 0) {
+        const previous = await api<Negotiation>(token, `/negotiations/${data.previous_attempt_id}`, { signal }).catch(() => null)
+        prior = previous?.submissions.find(item => item.side === data.side)
+      }
       if (!signal?.aborted && request === requestVersion.current) {
+        setDraft(prior)
         setNegotiation(data)
         setError("")
       }
@@ -247,20 +255,23 @@ export function NegotiationView({ id, token, userId, navigate }: {
         <div>
           <p className="eyebrow"><MapPin size={15} aria-hidden="true" /> {negotiation.city}</p>
           <h1>{sideName[negotiation.side]}</h1>
-          <p className="muted">{stateName[negotiation.state]}</p>
+          {negotiation.state === "CREATED" && <p className="muted">{stateName[negotiation.state]}</p>}
+          {negotiation.previous_attempt_id && <a className="prior-attempt-link"
+            href={`/negotiations/${negotiation.previous_attempt_id}`}>View previous attempt</a>}
         </div>
         <Button type="button" variant="outline" onClick={refresh} disabled={busy}><RefreshCw size={16} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh status"}</Button>
       </div>
       {negotiation.state === "CREATED" ?
         <div className="workspace-grid">
-          <SubmissionForm negotiation={negotiation} token={token} onSaved={load} onRefresh={load} />
-          {negotiation.created_by === userId ?
+          <SubmissionForm negotiation={negotiation} token={token} onSaved={load} onRefresh={load} draft={draft} />
+          {negotiation.created_by === userId && !negotiation.previous_attempt_id ?
             <Invitation token={token} id={id} refreshVersion={inviteVersion} /> :
             <aside className="card stack"><div className="section-heading"><LockKeyhole size={20} aria-hidden="true" /><h2>Submission privacy</h2></div>
               <p className="muted">Each family sees only their own details until both submissions are saved. Then both submissions become visible and edits close.</p>
             </aside>}
         </div> :
         <>
+          <Transcript negotiation={negotiation} token={token} navigate={navigate} />
           <p role="status" className="notice"><LockKeyhole size={16} aria-hidden="true" /> Both submissions are now visible to the two families. Editing is closed.</p>
           <div className="summary-grid">{negotiation.submissions.map(item => <SubmissionSummary key={item.side} submission={item} />)}</div>
         </>}

@@ -1,14 +1,13 @@
 import os
 from typing import Literal
 
-from pydantic import BaseModel
-
 from backend.agents.routing import LLMRouter
 from backend.agents.schemas import (
     Constraint,
     GapReport,
     MediatorNote,
     MediatorProposal,
+    NegotiationRound,
     Plan,
     SideReaction,
     VenueEstimate,
@@ -21,13 +20,6 @@ os.environ["CREWAI_DISABLE_TELEMETRY"] = "true"
 from crewai.flow.flow import Flow, listen, start  # noqa: E402
 
 MAX_ROUNDS = 5
-
-
-class NegotiationRound(BaseModel):
-    round_number: int
-    proposal: Plan
-    side_reactions: dict[Side, SideReaction]
-    mediator_note: str
 
 
 class RoundCheckpoint(NegotiationRound):

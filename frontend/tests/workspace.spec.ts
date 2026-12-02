@@ -1,3 +1,7 @@
+import { execFile } from "node:child_process"
+import { existsSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 
 const supabase = "http://127.0.0.1:54321"
@@ -33,12 +37,12 @@ async function signUp(page: Page, email: string) {
   await page.getByRole("button", { name: "Verify email" }).click()
 }
 
-async function submitSide(page: Page, budget: string, venue: string) {
+async function submitSide(page: Page, budget: string, venue: string, guests = "100", minimum = "75") {
   await page.getByLabel("Maximum contribution (₹)").fill(budget)
   await page.getByRole("checkbox", { name: "Wedding", exact: true }).check()
   await page.getByRole("checkbox", { name: "Wedding is required" }).check()
-  await page.getByLabel("Preferred count").fill("100")
-  await page.getByLabel("Minimum count").fill("75")
+  await page.getByLabel("Preferred count").fill(guests)
+  await page.getByLabel("Minimum count").fill(minimum)
   await page.getByLabel(/Venue preference in/).fill(venue)
   await page.getByRole("button", { name: "Save submission", exact: true }).click()
 }
@@ -78,7 +82,7 @@ test("Google sign in starts Supabase PKCE and the callback offers email fallback
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible()
 })
 
-test("two separately verified families submit privately and unlock together", async ({ browser }) => {
+test("two verified families submit privately, watch a live negotiation, and start a fresh attempt", async ({ browser }) => {
   test.skip(!secret, "Set the local Supabase secret key for fixture cleanup")
   const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
@@ -87,11 +91,13 @@ test("two separately verified families submit privately and unlock together", as
   const emails = [`owner-${crypto.randomUUID()}@example.com`, `guest-${crypto.randomUUID()}@example.com`]
   const admin = { apikey: secret! }
   let negotiationId = ""
+  let successorId = ""
+  let processing: Promise<unknown> | undefined
   try {
     await owner.goto("/signin")
     await signUp(owner, emails[0])
     await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
-    await owner.getByLabel("Wedding city").fill("Mumbai")
+    await owner.getByLabel("Wedding city").fill(`Mumbai browser ${crypto.randomUUID().slice(0, 8)}`)
     await owner.getByLabel("Your side").selectOption("dulhan")
     const created = owner.waitForResponse(response => response.url().endsWith("/api/v1/negotiations") &&
       response.request().method() === "POST")
@@ -117,13 +123,42 @@ test("two separately verified families submit privately and unlock together", as
     await guest.getByRole("button", { name: "Refresh status" }).click()
     await expect(guest.getByText("Family A hall", { exact: true })).toHaveCount(0)
     await expect(guest.getByLabel("Maximum contribution (₹)")).toHaveValue("")
-    await submitSide(guest, "100000", "Family B hall")
+    await submitSide(guest, "100000", "Family B hall", "120", "101")
     await expect(guest.getByText("Family A hall", { exact: true })).toBeVisible()
     await expect(guest.getByText("₹1,25,000.05", { exact: true })).toBeVisible()
     await expect(guest.getByRole("button", { name: "Save submission" })).toHaveCount(0)
     await owner.getByRole("button", { name: "Refresh status" }).click()
     await expect(owner.getByText("Family B hall", { exact: true })).toBeVisible()
     await expect(owner.getByRole("button", { name: "Save changes" })).toHaveCount(0)
+
+    const transcript = guest.getByRole("region", { name: "Negotiation transcript" })
+    await expect(transcript.getByRole("status")).toHaveText("Checking prices", { timeout: 10000 })
+    const root = new URL("../../", import.meta.url)
+    const venv = fileURLToPath(new URL(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python", root))
+    const python = process.env.SAMJHAUTA_TEST_PYTHON || (existsSync(venv) ? venv : "python")
+    const run = promisify(execFile)
+    processing = run(python, ["-m", "supabase.tests.browser_worker", negotiationId], { cwd: fileURLToPath(root), timeout: 45000 })
+    processing.catch(() => {})
+    await expect(transcript.getByRole("heading", { name: "Round 1", exact: true })).toBeVisible({ timeout: 20000 })
+    await expect(transcript.getByRole("status")).toHaveText("Round 2 is in progress")
+    await processing
+    await expect(transcript.getByRole("heading", { name: "What kept the plans apart" })).toBeVisible()
+    await expect(owner.getByRole("heading", { name: "Round 5", exact: true })).toBeVisible()
+    await expect(transcript.getByText("The guest ranges do not overlap.", { exact: true })).toBeVisible()
+    await guest.reload()
+    await expect(transcript.getByRole("heading", { name: "Round 1", exact: true })).toBeVisible()
+    await guest.getByRole("button", { name: "Start a fresh attempt" }).click()
+    await expect(guest.getByRole("link", { name: "View previous attempt" })).toHaveAttribute("href", `/negotiations/${negotiationId}`)
+    successorId = new URL(guest.url()).pathname.split("/").at(-1)!
+    await expect(guest.getByLabel("Maximum contribution (₹)")).toHaveValue("100000")
+    await expect(guest.getByLabel(/Venue preference in/)).toHaveValue("Family B hall")
+    await owner.goto(`/negotiations/${successorId}`)
+    await expect(owner.getByLabel("Maximum contribution (₹)")).toHaveValue("125000.05")
+    await expect(owner.getByLabel(/Venue preference in/)).toHaveValue("Family A hall")
+    await guest.getByLabel(/Venue preference in/).fill("Family B revised hall")
+    await guest.getByRole("button", { name: "Save submission", exact: true }).click()
+    await expect(guest.getByRole("status")).toContainText("Your submission was saved.")
+    await expect(owner.getByText("Family B revised hall", { exact: true })).toHaveCount(0)
 
     await owner.getByRole("button", { name: "Sign out", exact: true }).click()
     await owner.getByRole("button", { name: "Forgot password?" }).click()
@@ -141,9 +176,11 @@ test("two separately verified families submit privately and unlock together", as
     await owner.getByLabel("Password", { exact: true }).fill(replacement)
     await owner.getByRole("button", { name: "Sign in", exact: true }).click()
     await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
-    await expect(owner.getByRole("link", { name: /Mumbai/ })).toBeVisible()
+    await expect(owner.getByRole("link", { name: /Mumbai/ })).toHaveCount(2)
   } finally {
+    await processing?.catch(() => {})
     await Promise.all([ownerContext.close(), guestContext.close()])
+    if (successorId) await fetch(`${supabase}/rest/v1/negotiations?id=eq.${successorId}`, { headers: admin, method: "DELETE" })
     if (negotiationId) await fetch(`${supabase}/rest/v1/negotiations?id=eq.${negotiationId}`, { headers: admin, method: "DELETE" })
     const response = await fetch(`${supabase}/auth/v1/admin/users?per_page=1000`, { headers: admin })
     if (response.ok) {

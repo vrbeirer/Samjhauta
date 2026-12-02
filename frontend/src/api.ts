@@ -25,10 +25,30 @@ export type Submission = SubmissionInput & { side: Side; submitted_at: string }
 export type Summary = { id: string; city: string; state: State; side: Side }
 export type Negotiation = Summary & {
   created_by?: string
+  previous_attempt_id: string | null
   submissions: Submission[]
   run_retryable: boolean
   run_budget_exhausted: boolean
 }
+export type Plan = {
+  allocations_paise: Partial<Record<WeddingFunction, number>>
+  dulha_contribution_paise: number
+  dulhan_contribution_paise: number
+  total_paise: number
+  guest_count: number
+  venue_type: string
+  cost_basis: "venue_rental" | "function_estimate"
+}
+export type Round = {
+  round_number: number
+  proposal: Plan
+  side_reactions: Record<Side, { accepted: boolean; reason: string }>
+  mediator_note: string
+}
+export type Outcome =
+  | { state: "ACCEPTED"; outcome: Plan }
+  | { state: "FLAGGED_GAP"; outcome: { conflicting_constraints: ("budget" | "functions" | "guest_count" | "venue")[]; explanation: string } }
+export type LiveState = Pick<Negotiation, "state" | "run_retryable" | "run_budget_exhausted"> & { round_number: number | null }
 export type Invite = {
   status: "active" | "redeemed" | "revoked" | "expired" | "unavailable"
   expires_at: string | null

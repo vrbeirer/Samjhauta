@@ -65,7 +65,7 @@ All `/api/v1` routes use the signed-in user's Supabase access token as a bearer 
 | `POST /api/v1/negotiations/{id}/start` | Return `202` with the existing run ID and current state, or `409` before both sides submit. Once both submissions exist, start and retry use the same durable claim. |
 | `GET /api/v1/negotiations/{id}/events` | Stream authenticated SSE events for state, committed rounds, and terminal outcomes. Use authenticated fetch in the client. Replay persisted rounds on connection and use the last event ID to catch up after disconnects. |
 | `GET /api/v1/negotiations/{id}/outcome` | Return a member-only outcome for the read-only sharing view. Accepted plans include allocation by function, contributions per side, guest count, and venue. Gap reports identify the conflicting constraints. |
-| `POST /api/v1/negotiations/{id}/attempts` | Create a fresh negotiation from a terminal one, keeping membership. Both sides confirm new submissions independently and can reuse their own previous input. Return `201` for creation or `200` with an existing successor on retry. |
+| `POST /api/v1/negotiations/{id}/attempts` | Create one fresh negotiation after a flagged gap, keeping both memberships and the city. Return `201` for creation or `200` with the existing successor. The initiating account’s regular creation quota applies. |
 
 Use `401` for invalid authentication, `404` for unavailable resources or invalid invite tokens, `409` for conflicting state, `422` for invalid input, and `429` for rate-limited operations. Test that unauthorized callers receive the same response for existing and absent negotiation IDs.
 
@@ -74,3 +74,7 @@ An account can create five negotiations per rolling 24 hours. Creation replays u
 The versioned scope and abuse filters check submitted free text and model inputs and outputs. Rejections return a generic rephrasing or retry response. Audit records contain the filter name, version, boundary, and negotiation ID when one exists. Application OpenTelemetry spans go to console with round number, agent, provider, duration, and reported token count when available.
 
 The browser carries the invite in `/join#token=…` and keeps it in tab storage during authentication. The API receives the token in the join request body and derives the digest before calling the database. Keep the server invite secret stable for the lifetime of issued links. Revocation and redemption lock the negotiation before changing the invite. Both actions emit metadata-only audit records.
+
+The event stream sends a `state` snapshot on connection and whenever progress changes. Each committed `round` has its round number as the event ID. The browser reconnects with `Last-Event-ID` to receive later rounds. A terminal `outcome` follows the remaining rounds and closes the stream. The server reads status and rounds together under caller-scoped RLS every two seconds and sends a heartbeat during idle periods. Keep response buffering disabled for the event route.
+
+A fresh attempt starts without confirmed submissions and leaves the previous transcript and outcome available to both members. Each family can review or edit its own previous answers before saving them to the fresh attempt. Its details follow the same privacy transition as any other negotiation.

@@ -128,6 +128,26 @@ textarea.control { resize: vertical; }
 .summary-list dd { font-weight: 500; }
 .join-card { max-width: 40rem; margin-inline: auto; }
 
+.transcript, .transcript-rounds { display: grid; gap: 16px; }
+.transcript { margin-bottom: 24px; }
+.live-progress > .button, .final-outcome > .button { justify-self: start; }
+.live-progress [role="status"] { font-weight: 600; color: var(--primary); }
+.final-outcome { border-color: var(--accent); }
+.plan-details { display: grid; gap: 16px; overflow-wrap: anywhere; }
+.plan-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 16px; }
+.plan-facts dd { font: 520 1.35rem/1.3 var(--display); font-variant-numeric: tabular-nums; }
+.plan-facts dt, .plan-allocation dt { color: var(--muted); font-size: .875rem; }
+.plan-allocation { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
+.plan-allocation div { display: flex; justify-content: space-between; gap: 8px; }
+.plan-allocation dd { font-variant-numeric: tabular-nums; }
+.function-allocation dt { text-transform: capitalize; }
+.round-reactions { display: grid; gap: 12px; }
+.round-reactions > div, .mediator-note { display: grid; gap: 4px; padding: 12px; border-radius: 8px; background: var(--surface); overflow-wrap: anywhere; }
+.transcript-round h4 { font-weight: 600; }
+.transcript-round h4 span { font-weight: 400; color: var(--muted); }
+.constraint-list { list-style: disc inside; }
+.prior-attempt-link { text-decoration: underline; text-underline-offset: .2em; color: var(--primary); }
+
 @media (min-width: 48rem) {
   h1 { font-size: 3rem; line-height: 3rem; }
   .site-inner { padding-inline: 32px; }
@@ -138,6 +158,7 @@ textarea.control { resize: vertical; }
   .auth-story h2 { font-size: 3rem; }
   .workspace-grid { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 24px; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .round-reactions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 35rem) {

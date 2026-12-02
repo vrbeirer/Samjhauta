@@ -7,15 +7,17 @@ const titles: Record<WeddingFunction, string> = {
   engagement: "Engagement", sangeet: "Sangeet", wedding: "Wedding", reception: "Reception",
 }
 
-export function SubmissionForm({ negotiation, token, onSaved, onRefresh }: {
+export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft }: {
   negotiation: Negotiation
   token: string
   onSaved: () => Promise<void>
   onRefresh: () => Promise<void>
+  draft?: Submission
 }) {
   const saved = negotiation.submissions.find(item => item.side === negotiation.side)
-  const [selected, setSelected] = useState<WeddingFunction[]>(saved?.functions ?? [])
-  const [required, setRequired] = useState<WeddingFunction[]>(saved?.required_functions ?? [])
+  const startingValues = saved ?? draft
+  const [selected, setSelected] = useState<WeddingFunction[]>(startingValues?.functions ?? [])
+  const [required, setRequired] = useState<WeddingFunction[]>(startingValues?.required_functions ?? [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
@@ -70,12 +72,12 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh }: {
   return <form onSubmit={submit} className="card submission-form">
     <div className="form-heading">
       <h2>Your submission</h2>
-      <p className="muted">Set the limits your side can work with.</p>
+      <p className="muted">{draft && !saved ? "Review or edit your previous answers before submitting again." : "Set the limits your side can work with."}</p>
     </div>
     <section className="form-section">
       <h3><IndianRupee aria-hidden="true" /> Budget</h3>
       <label>Maximum contribution (₹)
-        <Input name="budget" inputMode="decimal" required defaultValue={saved ? rupees(saved.budget_paise) : ""} />
+        <Input name="budget" inputMode="decimal" required defaultValue={startingValues ? rupees(startingValues.budget_paise) : ""} />
       </label>
     </section>
     <fieldset className="form-section">
@@ -95,17 +97,17 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh }: {
     <section className="form-section">
       <h3><UsersRound aria-hidden="true" /> Guest count</h3>
       <div className="fields">
-        <label>Preferred count<Input name="guests" type="number" min="1" max="2147483647" step="1" required defaultValue={saved?.guest_count} /></label>
-        <label>Minimum count<Input name="minimum" type="number" min="1" max="2147483647" step="1" required defaultValue={saved?.minimum_guest_count} /></label>
+        <label>Preferred count<Input name="guests" type="number" min="1" max="2147483647" step="1" required defaultValue={startingValues?.guest_count} /></label>
+        <label>Minimum count<Input name="minimum" type="number" min="1" max="2147483647" step="1" required defaultValue={startingValues?.minimum_guest_count} /></label>
       </div>
     </section>
     <section className="form-section">
       <h3><MapPin aria-hidden="true" /> Venue</h3>
       <label>Venue preference in {negotiation.city}
-        <Input name="venue" required maxLength={250} defaultValue={saved?.venue_preference} placeholder="For example, an indoor banquet hall" />
+        <Input name="venue" required maxLength={250} defaultValue={startingValues?.venue_preference} placeholder="For example, an indoor banquet hall" />
       </label>
       <label>Flexibility notes <span className="muted">(optional)</span>
-        <textarea className="control" name="notes" rows={3} maxLength={2000} defaultValue={saved?.flexibility_notes ?? ""} />
+        <textarea className="control" name="notes" rows={3} maxLength={2000} defaultValue={startingValues?.flexibility_notes ?? ""} />
       </label>
     </section>
     <div className="form-actions">

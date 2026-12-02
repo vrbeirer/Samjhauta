@@ -12,4 +12,6 @@ The React app serves the public homepage at `/`, account entry at `/signin` and 
 
 Google sign in uses the Supabase PKCE callback at `/auth/callback`. The local stack has Google disabled by default. Hosted Google credentials, SMTP, and the production frontend API route are part of release setup.
 
-Run `npm run build` to type-check and compile. For the two-browser regression, keep the local services running, set `SUPABASE_SERVICE_ROLE_KEY` to the local secret key in the test process, run `npx playwright install chromium` once, then run `npm run test:e2e`. The secret key is used only by the test runner to clean up temporary accounts and negotiations. Never put it in a `VITE_` variable.
+To run negotiations locally, start `python -m backend.worker` with the backend settings and a configured model provider. The browser receives committed rounds and the outcome over an authenticated event stream.
+
+Run `npm run build` to type-check and compile. For the two-browser regression, keep the local services running, set `SUPABASE_SERVICE_ROLE_KEY` to the local secret key in the test process, run `npx playwright install chromium` once, then run `npm run test:e2e`. The test launches the Python worker for its own negotiation and supplies scripted replies. Install the backend development dependencies first. Set `SAMJHAUTA_TEST_PYTHON` if the test needs a different Python executable. Leave the regular worker stopped during the test so the fixture worker can claim its negotiation. Keep the Supabase secret key out of `VITE_` variables.

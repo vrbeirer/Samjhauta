@@ -3,7 +3,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic import model_validator
 
-from backend.contracts import WeddingFunction
+from backend.contracts import Side, WeddingFunction
 
 MAX_PAISE = 2**53 - 1
 Paise = Annotated[int, Field(ge=0, le=MAX_PAISE)]
@@ -109,4 +109,17 @@ class GapReport(AgentOutput):
     def unique_constraints(self) -> Self:
         if len(set(self.conflicting_constraints)) != len(self.conflicting_constraints):
             raise ValueError("Conflicting constraints must be unique.")
+        return self
+
+
+class NegotiationRound(BaseModel):
+    round_number: Annotated[int, Field(ge=1, le=5)]
+    proposal: Plan
+    side_reactions: dict[Side, SideReaction]
+    mediator_note: Note
+
+    @model_validator(mode="after")
+    def both_sides_reacted(self) -> Self:
+        if self.side_reactions.keys() != {"dulha", "dulhan"}:
+            raise ValueError("A negotiation round requires both reactions.")
         return self
