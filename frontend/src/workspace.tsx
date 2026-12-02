@@ -1,0 +1,301 @@
+import { ArrowLeft, ArrowRight, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
+import { ApiError, api, message, sideName, stateName, type Invite, type Negotiation, type Side, type Summary } from "./api"
+import { SubmissionForm, SubmissionSummary } from "./submission"
+import { Button, ErrorMessage, Input } from "./ui"
+
+export function Dashboard({ token, navigate }: { token: string; navigate: (path: string) => void }) {
+  const [items, setItems] = useState<Summary[]>([])
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [createError, setCreateError] = useState("")
+  const [creating, setCreating] = useState(false)
+  const pending = useRef<{ body: string; key: string } | null>(null)
+
+  const load = useCallback(async (cursor: string | null, signal?: AbortSignal) => {
+    setError("")
+    setLoading(true)
+    try {
+      const page = await api<{ items: Summary[]; next_cursor: string | null }>(token,
+        cursor ? `/negotiations?cursor=${cursor}` : "/negotiations", { signal })
+      if (signal?.aborted) return
+      setItems(current => cursor ? [...current, ...page.items] : page.items)
+      setCursor(page.next_cursor)
+    } catch (error) {
+      if (!signal?.aborted) setError(message(error))
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
+  }, [token])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void load(null, controller.signal)
+    return () => controller.abort()
+  }, [load])
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setCreateError("")
+    const fields = new FormData(event.currentTarget)
+    const city = String(fields.get("city")).trim()
+    if (!city) return setCreateError("Enter the city you agreed on.")
+    const body = JSON.stringify({ city, side: fields.get("side") as Side })
+    if (pending.current?.body !== body) pending.current = { body, key: crypto.randomUUID() }
+    setCreating(true)
+    try {
+      const result = await api<{ negotiation: { id: string } }>(token, "/negotiations", {
+        method: "POST", body, headers: { "Idempotency-Key": pending.current.key },
+      })
+      navigate(`/negotiations/${result.negotiation.id}`)
+    } catch (error) {
+      setCreateError(message(error))
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  return <>
+    <div className="page-heading">
+      <p className="eyebrow"><LockKeyhole size={15} aria-hidden="true" /> Private workspace</p>
+      <h1>Your negotiations</h1>
+      <p className="muted">Create a plan for one wedding, or return to a negotiation you’ve joined.</p>
+    </div>
+    <div className="workspace-grid">
+      <section className="card stack">
+        <div className="section-heading"><Handshake size={21} aria-hidden="true" /><h2>Wedding plans</h2></div>
+        {loading && !items.length && <div className="skeleton" role="status" aria-label="Loading negotiations" />}
+        <ErrorMessage error={error} />
+        {error && <Button type="button" variant="outline" onClick={() => void load(items.length ? cursor : null)}>Try again</Button>}
+        {!loading && !error && items.length === 0 && <div className="empty-state">
+          <h3>No negotiations yet</h3>
+          <p className="muted">Start a negotiation to invite the other family. If you received an invitation, open the link they sent you.</p>
+        </div>}
+        {items.length > 0 && <ul className="plans-list">
+          {items.map(item => <li key={item.id}>
+            <a href={`/negotiations/${item.id}`} onClick={event => {
+              if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                event.preventDefault()
+                navigate(`/negotiations/${item.id}`)
+              }
+            }}>
+              <div><strong>{item.city}</strong><span>{sideName[item.side]} · {stateName[item.state]}</span></div>
+              <ArrowRight size={18} aria-hidden="true" />
+            </a>
+          </li>)}
+        </ul>}
+        {cursor && !error && <Button type="button" variant="outline" disabled={loading} onClick={() => void load(cursor)}>Load more</Button>}
+      </section>
+      <form className="card stack" onSubmit={create}>
+        <div className="section-heading"><Plus size={21} aria-hidden="true" /><h2>New negotiation</h2></div>
+        <label>Wedding city<Input name="city" required maxLength={120} placeholder="For example, Mumbai" /></label>
+        <label>Your side
+          <select className="control" name="side" required defaultValue="">
+            <option value="" disabled>Choose your side</option>
+            <option value="dulhan">{sideName.dulhan}</option>
+            <option value="dulha">{sideName.dulha}</option>
+          </select>
+        </label>
+        <ErrorMessage error={createError} />
+        <Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create negotiation"} <ArrowRight size={16} aria-hidden="true" /></Button>
+      </form>
+    </div>
+  </>
+}
+
+const inviteStatus = {
+  redeemed: "The other family has joined.",
+  revoked: "You revoked this invitation.",
+  expired: "This invitation has expired.",
+  unavailable: "There is no invitation for this negotiation.",
+}
+
+function Invitation({ token, id, refreshVersion }: { token: string; id: string; refreshVersion: number }) {
+  const [invite, setInvite] = useState<Invite | null>(null)
+  const [error, setError] = useState("")
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const path = `/negotiations/${id}/invite`
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const result = await api<Invite>(token, path, { signal })
+      if (!signal?.aborted) setInvite(result)
+    } catch (error) {
+      if (!signal?.aborted) setError(message(error))
+    }
+  }, [token, path])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void load(controller.signal)
+    return () => controller.abort()
+  }, [load, refreshVersion])
+
+  const link = invite?.status === "active" && invite.token
+    ? `${location.origin}/join#token=${invite.token}` : null
+
+  async function revoke() {
+    setBusy(true)
+    setError("")
+    try {
+      await api<void>(token, `${path}/revoke`, { method: "POST", body: JSON.stringify({ confirmed: true }) })
+      setConfirm(false)
+      setCopied(false)
+      await load()
+    } catch (error) {
+      setError(message(error))
+      await load()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <aside className="card stack invite-card">
+    <div className="section-heading"><Link2 size={20} aria-hidden="true" /><h2>Invite the other side</h2></div>
+    <ErrorMessage error={error} />
+    {error && !invite && <Button type="button" variant="outline" onClick={() => { setError(""); void load() }}>Try again</Button>}
+    {!invite && !error && <div className="skeleton" role="status" aria-label="Loading invitation" />}
+    {invite && invite.status !== "active" && <p className="muted">{inviteStatus[invite.status]}</p>}
+    {link && <>
+      <p className="muted">Share this link privately with the other family. It can be used once.</p>
+      <label>Invitation link<Input readOnly value={link} onFocus={event => event.currentTarget.select()} /></label>
+      {invite?.expires_at && <p className="caption">Expires {new Date(invite.expires_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })} IST</p>}
+      <div className="button-row">
+        <Button type="button" variant="outline" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(link)
+            setCopied(true)
+          } catch {
+            setError("Select the invitation link and copy it manually.")
+          }
+        }}>{copied ? <ClipboardCheck size={17} /> : <Clipboard size={17} />} {copied ? "Copied" : "Copy link"}</Button>
+        {!confirm && <Button type="button" variant="ghost" onClick={() => setConfirm(true)}>Revoke link</Button>}
+      </div>
+      {confirm && <div className="notice stack">
+        <p>Revoke this invitation? The other family will no longer be able to use this link.</p>
+        <div className="button-row">
+          <Button type="button" disabled={busy} onClick={revoke}>{busy ? "Revoking…" : "Confirm revoke"}</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirm(false)}>Keep link</Button>
+        </div>
+      </div>}
+    </>}
+  </aside>
+}
+
+export function NegotiationView({ id, token, userId, navigate }: {
+  id: string; token: string; userId: string; navigate: (path: string) => void
+}) {
+  const [negotiation, setNegotiation] = useState<Negotiation | null>(null)
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [inviteVersion, setInviteVersion] = useState(0)
+  const requestVersion = useRef(0)
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const request = ++requestVersion.current
+    try {
+      const data = await api<Negotiation>(token, `/negotiations/${id}`, { signal })
+      if (!signal?.aborted && request === requestVersion.current) {
+        setNegotiation(data)
+        setError("")
+      }
+    } catch (error) {
+      if (!signal?.aborted && request === requestVersion.current) {
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) setNegotiation(null)
+        setError(message(error))
+      }
+    }
+  }, [id, token])
+  const refresh = async () => {
+    setBusy(true)
+    await load()
+    setInviteVersion(current => current + 1)
+    setBusy(false)
+  }
+  useEffect(() => {
+    const controller = new AbortController()
+    void load(controller.signal)
+    const refreshOnFocus = () => { if (!document.hidden) void load(controller.signal) }
+    document.addEventListener("visibilitychange", refreshOnFocus)
+    return () => {
+      controller.abort()
+      document.removeEventListener("visibilitychange", refreshOnFocus)
+    }
+  }, [load])
+  const state = negotiation?.state
+  const submitted = negotiation?.submissions.some(item => item.side === negotiation.side)
+  useEffect(() => {
+    if (!(state === "CREATED" && submitted)) return
+    const controller = new AbortController()
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void load(controller.signal)
+    }, 15000)
+    return () => { window.clearInterval(timer); controller.abort() }
+  }, [state, submitted, load])
+
+  return <>
+    <Button type="button" variant="ghost" className="back-button" onClick={() => navigate("/")}>
+      <ArrowLeft size={16} aria-hidden="true" /> All negotiations
+    </Button>
+    <ErrorMessage error={error} />
+    {!negotiation && (error
+      ? <Button type="button" variant="outline" onClick={refresh} disabled={busy}>Try again</Button>
+      : <div className="skeleton" role="status" aria-label="Loading negotiation" />)}
+    {negotiation && <>
+      <div className="page-heading detail-heading">
+        <div>
+          <p className="eyebrow"><MapPin size={15} aria-hidden="true" /> {negotiation.city}</p>
+          <h1>{sideName[negotiation.side]}</h1>
+          <p className="muted">{stateName[negotiation.state]}</p>
+        </div>
+        <Button type="button" variant="outline" onClick={refresh} disabled={busy}><RefreshCw size={16} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh status"}</Button>
+      </div>
+      {negotiation.state === "CREATED" ?
+        <div className="workspace-grid">
+          <SubmissionForm negotiation={negotiation} token={token} onSaved={load} onRefresh={load} />
+          {negotiation.created_by === userId ?
+            <Invitation token={token} id={id} refreshVersion={inviteVersion} /> :
+            <aside className="card stack"><div className="section-heading"><LockKeyhole size={20} aria-hidden="true" /><h2>Submission privacy</h2></div>
+              <p className="muted">Each family sees only their own details until both submissions are saved. Then both submissions become visible and edits close.</p>
+            </aside>}
+        </div> :
+        <>
+          <p role="status" className="notice"><LockKeyhole size={16} aria-hidden="true" /> Both submissions are now visible to the two families. Editing is closed.</p>
+          <div className="summary-grid">{negotiation.submissions.map(item => <SubmissionSummary key={item.side} submission={item} />)}</div>
+        </>}
+    </>}
+  </>
+}
+
+export function JoinView({ inviteToken, token, email, onJoined, onDismiss }: {
+  inviteToken: string | null; token: string; email?: string
+  onJoined: (id: string) => void; onDismiss: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  return <section className="card stack join-card">
+    <p className="eyebrow"><Link2 size={16} aria-hidden="true" /> Wedding invitation</p>
+    <h1>Join the negotiation</h1>
+    {inviteToken ? <p className="muted">Accept this invitation as <strong>{email}</strong> to enter your side’s wedding details.</p>
+      : <p className="muted">Open the complete invitation link sent by the other family.</p>}
+    <ErrorMessage error={error} />
+    <div className="button-row">
+      {inviteToken && <Button type="button" disabled={busy} onClick={async () => {
+        setBusy(true)
+        setError("")
+        try {
+          const membership = await api<{ negotiation_id: string }>(token, "/invites/redeem", {
+            method: "POST", body: JSON.stringify({ token: inviteToken }),
+          })
+          onJoined(membership.negotiation_id)
+        } catch (error) {
+          setError(message(error))
+        } finally {
+          setBusy(false)
+        }
+      }}>{busy ? "Joining…" : "Accept invitation"} <ArrowRight size={16} aria-hidden="true" /></Button>}
+      <Button type="button" variant="outline" disabled={busy} onClick={onDismiss}>Your negotiations</Button>
+    </div>
+  </section>
+}

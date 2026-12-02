@@ -1,0 +1,131 @@
+import { CalendarDays, Check, IndianRupee, LockKeyhole, MapPin, UsersRound } from "lucide-react"
+import { useRef, useState, type FormEvent } from "react"
+import { ApiError, api, message, paiseFromRupees, rupees, sideName, weddingFunctions, type Negotiation, type Submission, type SubmissionInput, type WeddingFunction } from "./api"
+import { Button, ErrorMessage, Input } from "./ui"
+
+const titles: Record<WeddingFunction, string> = {
+  engagement: "Engagement", sangeet: "Sangeet", wedding: "Wedding", reception: "Reception",
+}
+
+export function SubmissionForm({ negotiation, token, onSaved, onRefresh }: {
+  negotiation: Negotiation
+  token: string
+  onSaved: () => Promise<void>
+  onRefresh: () => Promise<void>
+}) {
+  const saved = negotiation.submissions.find(item => item.side === negotiation.side)
+  const [selected, setSelected] = useState<WeddingFunction[]>(saved?.functions ?? [])
+  const [required, setRequired] = useState<WeddingFunction[]>(saved?.required_functions ?? [])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [notice, setNotice] = useState("")
+  const pending = useRef<{ body: string; key: string } | null>(null)
+
+  function choose(value: WeddingFunction, checked: boolean) {
+    setSelected(current => checked ? [...current, value] : current.filter(item => item !== value))
+    if (!checked) setRequired(current => current.filter(item => item !== value))
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError("")
+    setNotice("")
+    const fields = new FormData(event.currentTarget)
+    const budget = paiseFromRupees(String(fields.get("budget")))
+    const guests = Number(fields.get("guests"))
+    const minimum = Number(fields.get("minimum"))
+    const venue = String(fields.get("venue")).trim()
+    const notes = String(fields.get("notes")).trim()
+    if (budget === null) return setError("Enter a positive budget in rupees with up to two decimal places.")
+    if (!selected.length) return setError("Choose at least one wedding function.")
+    if (!Number.isInteger(minimum) || !Number.isInteger(guests) || minimum < 1 || minimum > guests)
+      return setError("Minimum guest count must be between one and your preferred guest count.")
+    if (!venue) return setError("Enter a venue preference.")
+    const payload: SubmissionInput = {
+      budget_paise: budget,
+      functions: weddingFunctions.filter(item => selected.includes(item)),
+      required_functions: weddingFunctions.filter(item => required.includes(item)),
+      minimum_guest_count: minimum,
+      guest_count: guests,
+      venue_preference: venue,
+      flexibility_notes: notes || null,
+    }
+    const body = JSON.stringify(payload)
+    if (pending.current?.body !== body) pending.current = { body, key: crypto.randomUUID() }
+    setBusy(true)
+    try {
+      await api<Submission>(token, `/negotiations/${negotiation.id}/submission`, {
+        method: "PUT", body, headers: { "Idempotency-Key": pending.current.key },
+      })
+      setNotice("Your submission was saved.")
+      await onSaved()
+    } catch (error) {
+      setError(message(error))
+      if (error instanceof ApiError && error.status === 409) await onRefresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <form onSubmit={submit} className="card submission-form">
+    <div className="form-heading">
+      <h2>Your submission</h2>
+      <p className="muted">Set the limits your side can work with.</p>
+    </div>
+    <section className="form-section">
+      <h3><IndianRupee aria-hidden="true" /> Budget</h3>
+      <label>Maximum contribution (₹)
+        <Input name="budget" inputMode="decimal" required defaultValue={saved ? rupees(saved.budget_paise) : ""} />
+      </label>
+    </section>
+    <fieldset className="form-section">
+      <legend><CalendarDays aria-hidden="true" /> Functions</legend>
+      <p className="muted">Choose the functions you want and mark any that must be included.</p>
+      <div className="function-list">
+        {weddingFunctions.map(item => <div className="function-row" key={item}>
+          <label className="check"><input type="checkbox" checked={selected.includes(item)}
+            onChange={event => choose(item, event.target.checked)} /> {titles[item]}</label>
+          <label className="check required-check"><input type="checkbox" checked={required.includes(item)}
+            aria-label={`${titles[item]} is required`} disabled={!selected.includes(item)}
+            onChange={event => setRequired(current => event.target.checked
+              ? [...current, item] : current.filter(value => value !== item))} /> Required</label>
+        </div>)}
+      </div>
+    </fieldset>
+    <section className="form-section">
+      <h3><UsersRound aria-hidden="true" /> Guest count</h3>
+      <div className="fields">
+        <label>Preferred count<Input name="guests" type="number" min="1" max="2147483647" step="1" required defaultValue={saved?.guest_count} /></label>
+        <label>Minimum count<Input name="minimum" type="number" min="1" max="2147483647" step="1" required defaultValue={saved?.minimum_guest_count} /></label>
+      </div>
+    </section>
+    <section className="form-section">
+      <h3><MapPin aria-hidden="true" /> Venue</h3>
+      <label>Venue preference in {negotiation.city}
+        <Input name="venue" required maxLength={250} defaultValue={saved?.venue_preference} placeholder="For example, an indoor banquet hall" />
+      </label>
+      <label>Flexibility notes <span className="muted">(optional)</span>
+        <textarea className="control" name="notes" rows={3} maxLength={2000} defaultValue={saved?.flexibility_notes ?? ""} />
+      </label>
+    </section>
+    <div className="form-actions">
+      <ErrorMessage error={error} />
+      {notice && <p role="status" className="notice"><Check size={16} aria-hidden="true" /> {notice}</p>}
+      <Button type="submit" disabled={busy}>{busy ? "Saving…" : saved ? "Save changes" : "Save submission"}</Button>
+      <p className="muted"><LockKeyhole size={15} aria-hidden="true" /> Private until both sides have submitted.</p>
+    </div>
+  </form>
+}
+
+export function SubmissionSummary({ submission }: { submission: Submission }) {
+  return <article className="card">
+    <h2>{sideName[submission.side]}</h2>
+    <dl className="summary-list">
+      <div><dt>Maximum contribution</dt><dd>{rupees(submission.budget_paise, true)}</dd></div>
+      <div><dt>Guest range</dt><dd>{submission.minimum_guest_count.toLocaleString("en-IN")} to {submission.guest_count.toLocaleString("en-IN")}</dd></div>
+      <div><dt>Functions</dt><dd>{submission.functions.map(item => titles[item] + (submission.required_functions.includes(item) ? " (required)" : "")).join(", ")}</dd></div>
+      <div><dt>Venue preference</dt><dd>{submission.venue_preference}</dd></div>
+      {submission.flexibility_notes && <div><dt>Flexibility notes</dt><dd>{submission.flexibility_notes}</dd></div>}
+    </dl>
+  </article>
+}

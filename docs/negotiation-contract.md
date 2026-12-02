@@ -56,8 +56,10 @@ All `/api/v1` routes use the signed-in user's Supabase access token as a bearer 
 | Method and path | Behavior |
 | --- | --- |
 | `POST /api/v1/negotiations` | Accept `city` and `side`. Create the negotiation, creator membership, and invite atomically. Return `201` with the negotiation and invite token. |
-| `POST /api/v1/invites/redeem` | Accept `token`, join the vacant side, and return `200` with the negotiation ID and assigned side. An already successful caller can safely retry. |
-| `GET /api/v1/negotiations` | List the caller's negotiations with cursor pagination and state summaries. |
+| `POST /api/v1/invites/redeem` | Accept `token`, join the vacant side, and return `200` with the negotiation ID and assigned side. The successful caller can safely retry. |
+| `GET /api/v1/negotiations` | List member-visible negotiations with side and state. Accept a UUID `cursor` and a `limit` from 1 to 50. Return `items` and `next_cursor`. |
+| `GET /api/v1/negotiations/{id}/invite` | Return the creator's invite status and expiry. Include the token only while the invite is active. |
+| `POST /api/v1/negotiations/{id}/invite/revoke` | Require the creator and `{"confirmed": true}` to revoke the unused invitation. Return `204` on success or replay. |
 | `GET /api/v1/negotiations/{id}` | Return state, retry status, the caller's side, and submissions permitted by the current state. Include the terminal outcome when present. |
 | `PUT /api/v1/negotiations/{id}/submission` | Require a UUID `Idempotency-Key`. Write or replace the caller's submission, inferring side from membership. Return `200` with the original saved submission on replay. Edits stop at `VENDOR_GROUNDING`. |
 | `POST /api/v1/negotiations/{id}/start` | Return `202` with the existing run ID and current state, or `409` before both sides submit. Once both submissions exist, start and retry use the same durable claim. |
@@ -70,3 +72,5 @@ Use `401` for invalid authentication, `404` for unavailable resources or invalid
 An account can create five negotiations per rolling 24 hours. Creation replays use the original slot. Verified requests to start or submit share ten requests per IP per rolling hour, including replays and state conflicts. The API uses the ASGI client address. When deploying behind a proxy, configure Uvicorn to accept forwarded client addresses only from the trusted ingress and verify this with requests from separate clients.
 
 The versioned scope and abuse filters check submitted free text and model inputs and outputs. Rejections return a generic rephrasing or retry response. Audit records contain the filter name, version, boundary, and negotiation ID when one exists. Application OpenTelemetry spans go to console with round number, agent, provider, duration, and reported token count when available.
+
+The browser carries the invite in `/join#token=…` and keeps it in tab storage during authentication. The API receives the token in the join request body and derives the digest before calling the database. Keep the server invite secret stable for the lifetime of issued links. Revocation and redemption lock the negotiation before changing the invite. Both actions emit metadata-only audit records.

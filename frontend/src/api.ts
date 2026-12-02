@@ -1,0 +1,85 @@
+import { createClient } from "@supabase/supabase-js"
+
+const { VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY } = import.meta.env
+
+export const authClient = VITE_SUPABASE_URL && VITE_SUPABASE_PUBLISHABLE_KEY
+  ? createClient(VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, {
+      auth: { flowType: "pkce", detectSessionInUrl: true },
+    })
+  : null
+
+export type Side = "dulhan" | "dulha"
+export type State = "CREATED" | "BOTH_SIDES_SUBMITTED" | "VENDOR_GROUNDING" | "NEGOTIATING" | "ACCEPTED" | "FLAGGED_GAP"
+export const weddingFunctions = ["engagement", "sangeet", "wedding", "reception"] as const
+export type WeddingFunction = typeof weddingFunctions[number]
+export type SubmissionInput = {
+  budget_paise: number
+  functions: WeddingFunction[]
+  required_functions: WeddingFunction[]
+  guest_count: number
+  minimum_guest_count: number
+  venue_preference: string
+  flexibility_notes: string | null
+}
+export type Submission = SubmissionInput & { side: Side; submitted_at: string }
+export type Summary = { id: string; city: string; state: State; side: Side }
+export type Negotiation = Summary & {
+  created_by?: string
+  submissions: Submission[]
+  run_retryable: boolean
+  run_budget_exhausted: boolean
+}
+export type Invite = {
+  status: "active" | "redeemed" | "revoked" | "expired" | "unavailable"
+  expires_at: string | null
+  token: string | null
+}
+
+export const sideName = { dulhan: "Dulhan’s side", dulha: "Dulha’s side" }
+export const stateName: Record<State, string> = {
+  CREATED: "Collecting submissions",
+  BOTH_SIDES_SUBMITTED: "Submissions received",
+  VENDOR_GROUNDING: "Checking prices",
+  NEGOTIATING: "Negotiation in progress",
+  ACCEPTED: "Plan accepted",
+  FLAGGED_GAP: "No agreement",
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message)
+  }
+}
+
+export async function api<T>(token: string, path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers)
+  headers.set("Authorization", `Bearer ${token}`)
+  if (options.body) headers.set("Content-Type", "application/json")
+  const response = await fetch(`/api/v1${path}`, { ...options, headers, cache: "no-store" })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    const fallback = response.status === 422 ? "Check the form and try again." : "The request could not be completed. Try again."
+    throw new ApiError(response.status, typeof data.detail === "string" ? data.detail : fallback)
+  }
+  return response.status === 204 ? undefined as T : await response.json() as T
+}
+
+export function message(error: unknown) {
+  return error instanceof ApiError ? error.message : "We couldn’t connect. Try again."
+}
+
+export function paiseFromRupees(text: string) {
+  const normalized = text.trim()
+  if (!/^\d{1,14}(\.\d{1,2})?$/.test(normalized)) return null
+  const [whole, fraction = ""] = normalized.split(".")
+  const paise = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"))
+  return paise > 0n && paise <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(paise) : null
+}
+
+export function rupees(paise: number, display = false) {
+  const value = BigInt(paise)
+  const whole = value / 100n
+  const fraction = value % 100n
+  const amount = display ? `₹${whole.toLocaleString("en-IN")}` : String(whole)
+  return fraction ? `${amount}.${String(fraction).padStart(2, "0")}` : amount
+}

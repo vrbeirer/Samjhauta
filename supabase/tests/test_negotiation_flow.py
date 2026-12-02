@@ -501,3 +501,188 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
             ).raise_for_status()
             for user_id, _ in user_ids:
                 (await db.delete(f"/auth/v1/admin/users/{user_id}")).raise_for_status()
+
+
+async def test_invites_are_private_single_use_expiring_and_revocable(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", AUTH_URL)
+    monkeypatch.setenv("NEGOTIATION_INVITE_SECRET", secrets.token_hex(32))
+    monkeypatch.setenv("NEGOTIATION_INVITE_TTL_SECONDS", "86400")
+    users = []
+    targets = []
+    base = "/api/v1/negotiations"
+    redeem = "/api/v1/invites/redeem"
+    async with (
+        httpx.AsyncClient(
+            base_url=AUTH_URL,
+            headers={"apikey": os.environ["SUPABASE_SERVICE_ROLE_KEY"]},
+        ) as db,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as api,
+    ):
+        try:
+            for _ in range(3):
+                users.append(await account(db))
+            (_, owner), (_, recipient), (_, competitor) = users
+            invites = []
+            for city in ("Mumbai", "Pune", "Delhi"):
+                result = (
+                    (
+                        await api.post(
+                            base,
+                            headers=headers_for_submission(owner),
+                            json={"city": city, "side": "dulhan"},
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                targets.append(result["negotiation"]["id"])
+                invites.append({"token": result["invite_token"]})
+            first, revoked, expired = targets
+            assert (await api.post(redeem, json=invites[0])).status_code == 401
+            assert (
+                await api.post(redeem, json=invites[0], headers=owner)
+            ).status_code == 404
+            assert (
+                await api.get(f"{base}/{first}/invite", headers=recipient)
+            ).status_code == 404
+            creator_invite = (
+                await api.get(f"{base}/{first}/invite", headers=owner)
+            ).raise_for_status()
+            assert creator_invite.json()["token"] == invites[0]["token"]
+            assert creator_invite.headers["cache-control"] == "no-store"
+            target_row = {"negotiation_id": f"eq.{first}"}
+            stored = (
+                await db.get("/rest/v1/negotiation_invites", params=target_row)
+            ).raise_for_status()
+            assert invites[0]["token"] not in stored.text
+            assert stored.json()[0]["token_digest"] != invites[0]["token"]
+
+            first_join, competing_join = await asyncio.gather(
+                api.post(redeem, json=invites[0], headers=recipient),
+                api.post(redeem, json=invites[0], headers=competitor),
+            )
+            assert sorted([first_join.status_code, competing_join.status_code]) == [
+                200,
+                404,
+            ]
+            winner, outsider = (
+                (recipient, competitor)
+                if first_join.is_success
+                else (competitor, recipient)
+            )
+            assert (await api.post(redeem, json=invites[0], headers=winner)).json() == {
+                "negotiation_id": first,
+                "side": "dulha",
+            }
+            assert (
+                await api.get(f"{base}/{first}", headers=outsider)
+            ).status_code == 404
+            assert (await api.get(f"{base}/{first}", headers=winner)).json()[
+                "submissions"
+            ] == []
+            assert (
+                await api.get(f"{base}/{first}/invite", headers=winner)
+            ).status_code == 404
+            assert (await api.get(f"{base}/{first}/invite", headers=owner)).json()[
+                "status"
+            ] == "redeemed"
+            assert (
+                await api.post(
+                    f"{base}/{first}/invite/revoke",
+                    headers=owner,
+                    json={"confirmed": True},
+                )
+            ).status_code == 409
+
+            page = (
+                (await api.get(base, params={"limit": 1}, headers=owner))
+                .raise_for_status()
+                .json()
+            )
+            assert (
+                len(page["items"]) == 1
+                and page["next_cursor"] == page["items"][0]["id"]
+            )
+            next_page = (
+                (
+                    await api.get(
+                        base, params={"cursor": page["next_cursor"]}, headers=owner
+                    )
+                )
+                .raise_for_status()
+                .json()
+            )
+            assert len(next_page["items"]) == 2 and next_page["next_cursor"] is None
+            assert (await api.get(base, headers=outsider)).json()["items"] == []
+            assert [
+                row["id"]
+                for row in (await api.get(base, headers=winner)).json()["items"]
+            ] == [first]
+
+            revoke = f"{base}/{revoked}/invite/revoke"
+            assert (
+                await api.post(revoke, headers=owner, json={"confirmed": False})
+            ).status_code == 422
+            assert (
+                await api.post(revoke, headers=winner, json={"confirmed": True})
+            ).status_code == 404
+            for _ in range(2):
+                assert (
+                    await api.post(revoke, headers=owner, json={"confirmed": True})
+                ).status_code == 204
+            assert (await api.get(f"{base}/{revoked}/invite", headers=owner)).json()[
+                "status"
+            ] == "revoked"
+            assert (
+                await api.post(redeem, json=invites[1], headers=winner)
+            ).status_code == 404
+
+            expired_row = {"negotiation_id": f"eq.{expired}"}
+            (
+                await db.patch(
+                    "/rest/v1/negotiation_invites",
+                    params=expired_row,
+                    json={
+                        "created_at": "2000-01-01T00:00:00Z",
+                        "expires_at": "2000-01-02T00:00:00Z",
+                    },
+                )
+            ).raise_for_status()
+            assert (await api.get(f"{base}/{expired}/invite", headers=owner)).json()[
+                "status"
+            ] == "expired"
+            assert (
+                await api.post(redeem, json=invites[2], headers=winner)
+            ).status_code == 404
+            for target, event in (
+                (first, "invite_redeemed"),
+                (revoked, "invite_revoked"),
+            ):
+                rows = (
+                    (
+                        await db.get(
+                            "/rest/v1/audit_log",
+                            params={
+                                "negotiation_id": f"eq.{target}",
+                                "event_type": f"eq.{event}",
+                            },
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                assert len(rows) == 1
+                assert all(
+                    invite["token"] not in json.dumps(rows) for invite in invites
+                )
+        finally:
+            for target in targets:
+                (
+                    await db.delete(
+                        "/rest/v1/negotiations", params={"id": f"eq.{target}"}
+                    )
+                ).raise_for_status()
+            for user_id, _ in users:
+                (await db.delete(f"/auth/v1/admin/users/{user_id}")).raise_for_status()

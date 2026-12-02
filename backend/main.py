@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from backend.negotiations import invites_router
 from backend.negotiations import router as negotiations_router
 
 
@@ -40,6 +41,7 @@ app = FastAPI(
     redoc_url=None,
 )
 app.include_router(negotiations_router)
+app.include_router(invites_router)
 
 
 @app.exception_handler(RequestValidationError)

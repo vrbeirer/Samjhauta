@@ -394,3 +394,16 @@ async def test_start_and_submission_share_ip_limit(api_client):
         assert response.status_code == 429
     assert len(keys) == 3 and len(set(keys)) == 1
     assert len(keys[0]) == 64
+
+
+async def test_invite_redemption_requires_a_verified_account(api_client):
+    def handler(request):
+        assert request.url.path == "/auth/v1/user"
+        return httpx.Response(200, json={"id": USER_ID, "role": "authenticated"})
+
+    async with api_client(handler) as client:
+        response = await client.post(
+            "/api/v1/invites/redeem", json={"token": "a" * 64}, headers=USER_HEADERS
+        )
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Verify your email address to continue."

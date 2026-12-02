@@ -1,0 +1,137 @@
+import { Handshake, LogOut, Moon, Sun } from "lucide-react"
+import { lazy, StrictMode, Suspense, useEffect, useState } from "react"
+import type { Session } from "@supabase/supabase-js"
+import { createRoot } from "react-dom/client"
+import "@fontsource-variable/geist"
+import { authClient } from "./api"
+import { AuthView, resetKey } from "./auth"
+import { Button, ErrorMessage } from "./ui"
+import "./styles.css"
+
+const inviteKey = "samjhauta.pending-invitation"
+const themeKey = "samjhauta.theme"
+const Dashboard = lazy(() => import("./workspace").then(module => ({ default: module.Dashboard })))
+const JoinView = lazy(() => import("./workspace").then(module => ({ default: module.JoinView })))
+const NegotiationView = lazy(() => import("./workspace").then(module => ({ default: module.NegotiationView })))
+const cleanedInvite = new URLSearchParams(location.hash.slice(1)).get("token")
+if (location.pathname === "/join" && location.hash) {
+  if (cleanedInvite && /^[a-f0-9]{64}$/.test(cleanedInvite)) sessionStorage.setItem(inviteKey, cleanedInvite)
+  else sessionStorage.removeItem(inviteKey)
+  history.replaceState(null, "", "/join")
+}
+
+const initialTheme = localStorage.getItem(themeKey)
+  ?? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+document.documentElement.dataset.theme = initialTheme
+
+function App() {
+  const [path, setPath] = useState(location.pathname)
+  const [theme, setTheme] = useState(initialTheme)
+  const [inviteToken, setInviteToken] = useState(sessionStorage.getItem(inviteKey))
+  const [reset, setReset] = useState(Boolean(sessionStorage.getItem(resetKey)))
+  const [session, setSession] = useState<Session | null | undefined>(undefined)
+  const [authProblem, setAuthProblem] = useState("")
+  const [signingOut, setSigningOut] = useState(false)
+
+  function navigate(next: string, replace = false) {
+    if (location.pathname !== next || location.search) {
+      if (replace) history.replaceState(null, "", next)
+      else history.pushState(null, "", next)
+    }
+    setPath(next)
+    window.scrollTo(0, 0)
+  }
+
+  const client = authClient
+  useEffect(() => {
+    const pop = () => setPath(location.pathname)
+    window.addEventListener("popstate", pop)
+    return () => window.removeEventListener("popstate", pop)
+  }, [])
+  useEffect(() => {
+    if (!client) return
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+      setSession(session)
+      if (event === "INITIAL_SESSION" && location.pathname === "/auth/callback") {
+        if (!session) setAuthProblem("Google sign in could not be completed. Try again or use email.")
+        navigate(sessionStorage.getItem(inviteKey) ? "/join" : "/", true)
+      }
+      if (event === "INITIAL_SESSION" && !session) {
+        sessionStorage.removeItem(resetKey)
+        setReset(false)
+      }
+    })
+    return () => subscription.unsubscribe()
+  }, [client])
+
+  function setRecovery(active: boolean) {
+    if (active) sessionStorage.setItem(resetKey, "active")
+    else sessionStorage.removeItem(resetKey)
+    setReset(active)
+  }
+
+  function finishInvite(id?: string) {
+    sessionStorage.removeItem(inviteKey)
+    setInviteToken(null)
+    navigate(id ? `/negotiations/${id}` : "/", true)
+  }
+
+  async function signOut() {
+    if (!client) return
+    setSigningOut(true)
+    setAuthProblem("")
+    try {
+      const { error } = await client.auth.signOut({ scope: "local" })
+      if (error) throw error
+      navigate(inviteToken ? "/join" : "/", true)
+    } catch {
+      setAuthProblem("Couldn’t sign out. Try again.")
+    } finally {
+      setSigningOut(false)
+    }
+  }
+
+  const detail = /^\/negotiations\/([0-9a-f-]{36})$/i.exec(path)
+  const join = path === "/join" || Boolean(inviteToken)
+  return <>
+    <a className="skip-link" href="#main">Skip to content</a>
+    <header className="site-header">
+      <div className="site-inner">
+        <a href="/" className="wordmark" aria-label="Samjhauta home">
+          <span className="brand-mark"><Handshake size={22} strokeWidth={1.7} aria-hidden="true" /></span>
+          Samjhauta
+        </a>
+        <div className="header-actions">
+          <Button type="button" variant="ghost" className="theme-toggle" aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}
+            onClick={() => {
+              const next = theme === "dark" ? "light" : "dark"
+              localStorage.setItem(themeKey, next)
+              document.documentElement.dataset.theme = next
+              setTheme(next)
+            }}>{theme === "dark" ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}</Button>
+          {session && !reset && <Button type="button" variant="ghost" disabled={signingOut} onClick={signOut}>
+            <LogOut size={16} aria-hidden="true" /> {signingOut ? "Signing out…" : "Sign out"}
+          </Button>}
+        </div>
+      </div>
+    </header>
+    <main id="main" className="page">
+      {!client ? <section className="card stack">
+        <h1>Samjhauta is unavailable</h1><p className="muted">The sign in service needs to be configured.</p>
+      </section> : session === undefined ?
+        <div className="skeleton" role="status" aria-label="Loading your workspace" /> :
+        !session || reset ? <AuthView client={client} invited={join} session={session} onReset={setRecovery} callbackError={authProblem} /> :
+          <div key={session.user.id}>
+            <ErrorMessage error={authProblem} />
+            <Suspense fallback={<div className="skeleton" role="status" aria-label="Loading your workspace" />}>
+              {join ? <JoinView inviteToken={inviteToken} token={session.access_token} email={session.user.email} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
+              detail ? <NegotiationView key={detail[1]} id={detail[1]} token={session.access_token} userId={session.user.id} navigate={navigate} /> :
+                path === "/" || path === "/auth/callback" ? <Dashboard token={session.access_token} navigate={navigate} /> :
+                  <section className="card stack"><h1>Page unavailable</h1><Button asChild><a href="/">Your negotiations</a></Button></section>}
+            </Suspense>
+          </div>}
+    </main>
+  </>
+}
+
+createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>)

@@ -9,6 +9,7 @@ __pycache__/
 node_modules/
 dist/
 .vercel/
+/frontend/test-results/
 supabase/.temp/
 
 # Local project planning files
