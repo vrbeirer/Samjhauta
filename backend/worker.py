@@ -20,14 +20,17 @@ from backend.agents.mediator import (
 )
 from backend.agents.routing import (
     AgentUnavailable,
+    ContentBlocked,
     InvalidAgentOutput,
     LLMRouter,
-    OutOfScope,
+    ModelBudgetUnavailable,
 )
 from backend.agents.schemas import VenueEstimate
 from backend.contracts import Side
+from backend.scope import FILTER_VERSION
 from backend.submissions import SideSubmission
 from backend.supabase import server_headers, supabase_client
+from backend.telemetry import traced
 from backend.vendor_pricing import (
     GroundingUnavailable,
     PricingLookup,
@@ -119,7 +122,19 @@ async def process_available_run(
     if run is None:
         return False
     log_fields = {"negotiation_id": str(run.negotiation_id), "run_id": str(run.run_id)}
-    router = LLMRouter(models, run.negotiation_id)
+
+    async def reserve_attempt() -> bool:
+        return await rpc(
+            database,
+            "reserve_negotiation_model_attempt",
+            {
+                "p_negotiation_id": str(run.negotiation_id),
+                "p_lease_token": str(run.lease_token),
+            },
+            CheckpointResult,
+        )
+
+    router = LLMRouter(models, run.negotiation_id, reserve_attempt)
     submissions: dict[Side, SideSubmission] = {
         item.side: item for item in run.submissions
     }
@@ -127,7 +142,10 @@ async def process_available_run(
     try:
         grounding = run.grounding
         if grounding is None:
-            grounding = await vendor_grounding(database, run)
+            with traced(
+                "agent.call", agent_role="vendor", round_number=1, **log_fields
+            ):
+                grounding = await vendor_grounding(database, run)
             if not await checkpoint(
                 database,
                 run,
@@ -136,29 +154,40 @@ async def process_available_run(
             ):
                 return True
         while True:
-            async with asyncio.timeout(STEP_TIMEOUT_SECONDS):
-                completed = await mediate_round(
-                    router, run.city, submissions, grounding, history
-                )
-            if not await checkpoint(
-                database, run, "round", completed.model_dump(mode="json")
+            with traced(
+                "negotiation.round", round_number=len(history) + 1, **log_fields
             ):
-                return True
+                async with asyncio.timeout(STEP_TIMEOUT_SECONDS):
+                    completed = await mediate_round(
+                        router, run.city, submissions, grounding, history
+                    )
+                if not await checkpoint(
+                    database, run, "round", completed.model_dump(mode="json")
+                ):
+                    return True
             if completed.terminal_state is not None:
                 return True
             history.append(completed)
-    except OutOfScope as error:
+    except ContentBlocked as error:
         audit = await database.post(
             "/rest/v1/audit_log",
             headers=server_headers(),
-            json={
-                "negotiation_id": str(run.negotiation_id),
-                "event_type": "scope_guard",
-                "payload": {"boundary": error.boundary},
-            },
+            json=[
+                {
+                    "negotiation_id": str(run.negotiation_id),
+                    "event_type": name,
+                    "payload": {
+                        "boundary": error.boundary,
+                        "filter_version": FILTER_VERSION,
+                    },
+                }
+                for name in error.filters
+            ],
         )
         audit.raise_for_status()
         await checkpoint(database, run, "retry")
+    except ModelBudgetUnavailable:
+        logger.warning("negotiation_model_budget_unavailable", extra=log_fields)
     except (
         AgentUnavailable,
         InvalidAgentOutput,

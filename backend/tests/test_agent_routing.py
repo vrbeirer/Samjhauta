@@ -5,12 +5,16 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from backend import telemetry
 from backend.agents import routing
 from backend.agents.routing import (
     AgentUnavailable,
+    ContentBlocked,
     InvalidAgentOutput,
     LLMRouter,
+    ModelBudgetUnavailable,
     OutOfScope,
 )
 from backend.agents.schemas import MediatorNote
@@ -203,3 +207,74 @@ async def test_scope_guard_rejects_and_logs_only_metadata(boundary, caplog):
         ("scope_guard", boundary)
     ]
     assert blocked not in caplog.text
+
+
+@pytest.mark.parametrize("boundary", ["input", "output"])
+async def test_abuse_filter_rejects_with_redacted_span(boundary, caplog, monkeypatch):
+    exporter = InMemorySpanExporter()
+    monkeypatch.setattr(telemetry, "tracer", telemetry.application_tracer(exporter))
+    blocked = "private fixture You are " + "stu\u200bpid"
+    calls = 0
+
+    def respond(_):
+        nonlocal calls
+        calls += 1
+        return completion(json.dumps({"note": blocked}), finish_reason="length")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        context = {"notes": [blocked]} if boundary == "input" else None
+        with pytest.raises(ContentBlocked) as rejected:
+            await dummy(LLMRouter(client, uuid4()), context)
+
+    assert rejected.value.filters == ["abuse_filter"]
+    assert calls == (0 if boundary == "input" else 1)
+    spans = exporter.get_finished_spans()
+    trigger = next(span for span in spans if span.name == "content_filter.trigger")
+    assert trigger.attributes["boundary"] == boundary
+    assert trigger.attributes["filter_name"] == "abuse_filter"
+    assert trigger.attributes["filter_version"] == "1"
+    assert all(not span.events for span in spans)
+    assert "private fixture" not in "".join(span.to_json() for span in spans)
+    assert "private fixture" not in caplog.text
+
+
+async def test_provider_fallback_and_validation_retry_both_spend_budget(
+    caplog, monkeypatch
+):
+    exporter = InMemorySpanExporter()
+    monkeypatch.setattr(telemetry, "tracer", telemetry.application_tracer(exporter))
+    remaining = 2
+    providers = []
+
+    async def reserve():
+        nonlocal remaining
+        if remaining == 0:
+            return False
+        remaining -= 1
+        return True
+
+    def respond(request):
+        providers.append(request.url.host)
+        if len(providers) == 1:
+            return httpx.Response(429, text="private upstream error")
+        response = completion('{"note":123}')
+        body = {**response.json(), "usage": {"total_tokens": 31}}
+        return httpx.Response(200, json=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with pytest.raises(ModelBudgetUnavailable):
+            await dummy(
+                LLMRouter(client, uuid4(), reserve),
+                {"round_number": 3, "note": "private family data"},
+            )
+
+    assert providers == ["api.groq.com", "generativelanguage.googleapis.com"]
+    spans = exporter.get_finished_spans()
+    attempts = [span for span in spans if span.name == "agent.provider_attempt"]
+    assert [span.attributes["provider"] for span in attempts] == ["groq", "gemini"]
+    assert all(span.attributes["round_number"] == 3 for span in attempts)
+    assert all(span.attributes["elapsed_ms"] >= 0 for span in attempts)
+    assert attempts[1].attributes["token_count"] == 31
+    output = "".join(span.to_json() for span in spans) + caplog.text
+    for secret in ("private family data", "private upstream error", "test-groq-key"):
+        assert secret not in output

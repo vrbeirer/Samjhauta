@@ -6,7 +6,9 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from backend import telemetry
 from backend.agents.routing import PROVIDERS
 from backend.main import app
 from backend.worker import process_available_run
@@ -162,6 +164,8 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
     for provider in PROVIDERS:
         monkeypatch.delenv(f"{provider.name.upper()}_API_KEY", raising=False)
     monkeypatch.setenv("GROQ_API_KEY", "synthetic-test-key")
+    exporter = InMemorySpanExporter()
+    monkeypatch.setattr(telemetry, "tracer", telemetry.application_tracer(exporter))
     city = f"Sample {uuid4().hex}"
     user_ids = []
     negotiation_id = None
@@ -173,6 +177,14 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         ) as api,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("192.0.2.2", 1234)),
+            base_url="http://testserver",
+        ) as peer_api,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("192.0.2.3", 1234)),
+            base_url="http://testserver",
+        ) as quota_api,
     ):
         try:
             for _ in range(3):
@@ -207,10 +219,10 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 await api.post(f"{url}/start", headers=creator_headers)
             ).status_code == 409
             assert (
-                await api.post(f"{url}/start", headers=outsider_headers)
+                await peer_api.post(f"{url}/start", headers=outsider_headers)
             ).status_code == 404
             assert (
-                await api.put(
+                await peer_api.put(
                     f"{url}/submission",
                     headers=headers_for_submission(outsider_headers),
                     json=PAYLOAD,
@@ -226,7 +238,7 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 "submissions"
             ] == []
             blocked = {**PAYLOAD, "flexibility_notes": "fixture text " + "da" + "hej"}
-            rejected = await api.put(
+            rejected = await peer_api.put(
                 f"{url}/submission",
                 headers=headers_for_submission(second_headers),
                 json=blocked,
@@ -238,7 +250,14 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 .json()
             )
             assert [(entry["event_type"], entry["payload"]) for entry in audits] == [
-                ("scope_guard", {"boundary": "input", "field": "flexibility_notes"})
+                (
+                    "scope_guard",
+                    {
+                        "boundary": "input",
+                        "field": "flexibility_notes",
+                        "filter_version": "1",
+                    },
+                )
             ]
             edit = {**PAYLOAD, "budget_paise": 105_000}
             assert (
@@ -258,15 +277,19 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 **({"minimum_guest_count": 100, "guest_count": 120} if gap else {}),
             }
             one, duplicate, start = await asyncio.gather(
-                api.put(f"{url}/submission", headers=second_key, json=second_payload),
-                api.put(f"{url}/submission", headers=second_key, json=second_payload),
+                peer_api.put(
+                    f"{url}/submission", headers=second_key, json=second_payload
+                ),
+                peer_api.put(
+                    f"{url}/submission", headers=second_key, json=second_payload
+                ),
                 api.post(f"{url}/start", headers=creator_headers),
             )
             assert one.raise_for_status().json() == duplicate.raise_for_status().json()
             assert start.status_code in {202, 409}
             new_start, repeated_start = await asyncio.gather(
                 api.post(f"{url}/start", headers=creator_headers),
-                api.post(f"{url}/start", headers=second_headers),
+                peer_api.post(f"{url}/start", headers=second_headers),
             )
             assert new_start.status_code == repeated_start.status_code == 202
             assert new_start.json() == repeated_start.json()
@@ -304,10 +327,45 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 )
                 assert paused["state"] == "VENDOR_GROUNDING" and paused["run_retryable"]
                 await add_vendor_quote(db, city)
-                resumed = await api.post(f"{url}/start", headers=second_headers)
+                resumed = await peer_api.post(f"{url}/start", headers=second_headers)
                 assert resumed.raise_for_status().json()["run_id"] == run_id
             else:
                 await add_vendor_quote(db, city)
+
+                def flagged_response(_):
+                    note = "Private output fixture " + "id" + "iot " + "da" + "hej"
+                    return httpx.Response(
+                        200,
+                        json={
+                            "choices": [
+                                {"finish_reason": "stop", "message": {"content": note}}
+                            ]
+                        },
+                    )
+
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(flagged_response)
+                ) as models:
+                    assert await process_available_run(db, models)
+                audits = (
+                    (
+                        await db.get(
+                            "/rest/v1/audit_log",
+                            params={**row, "payload->>boundary": "eq.output"},
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                assert {item["event_type"] for item in audits} == {
+                    "scope_guard",
+                    "abuse_filter",
+                }
+                assert all(
+                    item["payload"] == {"boundary": "output", "filter_version": "1"}
+                    for item in audits
+                )
+                await make_run_available(db, row)
                 async with httpx.AsyncClient(
                     transport=scripted_models(gap, True, observed)
                 ) as models:
@@ -350,6 +408,24 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 (await api.get(url, headers=creator_headers)).raise_for_status().json()
             )
             assert not final["run_retryable"]
+            assert not final["run_budget_exhausted"]
+            completed_run = (
+                (await db.get("/rest/v1/negotiation_runs", params=row))
+                .raise_for_status()
+                .json()[0]
+            )
+            assert completed_run["model_attempts"] == (21 if gap else 10)
+            spans = exporter.get_finished_spans()
+            assert {
+                "negotiation.round",
+                "agent.call",
+                "agent.provider_attempt",
+                "content_filter.trigger",
+            } <= {span.name for span in spans}
+            assert all(not span.events for span in spans)
+            serialized_spans = "".join(span.to_json() for span in spans)
+            for sensitive in (city, "Private output fixture", "synthetic-test-key"):
+                assert sensitive not in serialized_spans
             transitions = (
                 (
                     await db.get(
@@ -396,6 +472,21 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 "run_id"
             ] == run_id
             assert (await api.get(url, headers=outsider_headers)).status_code == 404
+            if not gap:
+                limited = await asyncio.gather(
+                    *[
+                        quota_api.post(f"{url}/start", headers=creator_headers)
+                        for _ in range(6)
+                    ],
+                    *[
+                        quota_api.put(
+                            f"{url}/submission", headers=creator_key, json=PAYLOAD
+                        )
+                        for _ in range(5)
+                    ],
+                )
+                assert sum(response.status_code == 429 for response in limited) == 1
+                assert sum(response.is_success for response in limited) == 10
         finally:
             if negotiation_id:
                 (

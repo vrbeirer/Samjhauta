@@ -264,6 +264,8 @@ async def test_negotiation_write_requires_verified_user(api_client, operation):
 )
 async def test_submission_rejects_invalid_constraints_without_echo(api_client, change):
     def handler(request):
+        if request.url.path == "/rest/v1/rpc/limit_negotiation_request":
+            return httpx.Response(204)
         assert request.url.path == "/auth/v1/user"
         return httpx.Response(
             200,
@@ -285,8 +287,18 @@ async def test_submission_rejects_invalid_constraints_without_echo(api_client, c
     assert all("input" not in error for error in response.json()["detail"])
 
 
-async def test_submission_rpc_keeps_prohibited_text_out_of_audit(api_client):
-    blocked = "private fixture " + "do" + "wry"
+@pytest.mark.parametrize(
+    "field, text, name",
+    [
+        ("flexibility_notes", "do" + "wry", "scope_guard"),
+        ("flexibility_notes", "id" + "iot", "abuse_filter"),
+        ("venue_preference", "id" + "iot", "abuse_filter"),
+    ],
+)
+async def test_submission_rpc_keeps_flagged_text_out_of_audit(
+    api_client, field, text, name
+):
+    blocked = "private fixture " + text
 
     def handler(request):
         if request.url.path == "/auth/v1/user":
@@ -298,22 +310,22 @@ async def test_submission_rpc_keeps_prohibited_text_out_of_audit(api_client):
                     "email_confirmed_at": "2026-11-28T00:00:00Z",
                 },
             )
-        assert request.url.path == "/rest/v1/rpc/submit_negotiation_side"
+        if request.url.path == "/rest/v1/rpc/limit_negotiation_request":
+            return httpx.Response(204)
+        assert request.url.path == "/rest/v1/rpc/audit_submission_filters"
         assert request.headers["apikey"] == "test-server"
         assert json.loads(request.content) == {
             "p_negotiation_id": NEGOTIATION_ID,
             "p_user_id": USER_ID,
-            "p_key": USER_HEADERS["Idempotency-Key"],
-            "p_request_hash": None,
-            "p_submission": None,
-            "p_blocked_field": "flexibility_notes",
+            "p_hits": [{"field": field, "filter_name": name}],
+            "p_version": "1",
         }
         return httpx.Response(200, content=b"null")
 
     async with api_client(handler) as client:
         response = await client.put(
             f"{URL}/{NEGOTIATION_ID}/submission",
-            json={**SUBMISSION, "flexibility_notes": blocked},
+            json={**SUBMISSION, field: blocked},
             headers=USER_HEADERS,
         )
     assert response.status_code == 422
@@ -333,6 +345,8 @@ async def test_start_returns_run_reference(api_client):
                     "email_confirmed_at": "2026-11-28T00:00:00Z",
                 },
             )
+        if request.url.path == "/rest/v1/rpc/limit_negotiation_request":
+            return httpx.Response(204)
         assert request.url.path == "/rest/v1/rpc/start_negotiation"
         assert request.headers["apikey"] == "test-server"
         assert json.loads(request.content) == {
@@ -348,3 +362,35 @@ async def test_start_returns_run_reference(api_client):
     assert response.status_code == 202
     assert response.json() == {"run_id": run_id, "state": "VENDOR_GROUNDING"}
     assert response.headers["cache-control"] == "no-store"
+
+
+async def test_start_and_submission_share_ip_limit(api_client):
+    keys = []
+
+    def handler(request):
+        if request.url.path == "/auth/v1/user":
+            return httpx.Response(
+                200,
+                json={
+                    "id": USER_ID,
+                    "role": "authenticated",
+                    "email_confirmed_at": "2026-11-28T00:00:00Z",
+                },
+            )
+        assert request.url.path == "/rest/v1/rpc/limit_negotiation_request"
+        keys.append(json.loads(request.content)["p_key"])
+        return httpx.Response(429)
+
+    async with api_client(handler) as client:
+        for ip in ("192.0.2.1", "192.0.2.2"):
+            headers = {**USER_HEADERS, "X-Forwarded-For": ip}
+            response = await client.post(
+                f"{URL}/{NEGOTIATION_ID}/start", headers=headers
+            )
+            assert response.status_code == 429
+        response = await client.put(
+            f"{URL}/{NEGOTIATION_ID}/submission", headers=USER_HEADERS, json=SUBMISSION
+        )
+        assert response.status_code == 429
+    assert len(keys) == 3 and len(set(keys)) == 1
+    assert len(keys[0]) == 64

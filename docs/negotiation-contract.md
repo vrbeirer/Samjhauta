@@ -31,6 +31,8 @@ The second submission locks the negotiation row, advances through `BOTH_SIDES_SU
 
 Provider and cache failures can be retried. The worker pauses after three consecutive failed attempts at a step. Both members can see `run_retryable` on the negotiation detail and can resume a paused run with `POST /start`, which keeps the same run ID.
 
+Each negotiation has a budget of 64 outbound model requests. The worker reserves a slot before each request, including provider fallbacks, validation retries, and interrupted requests. The budget survives worker restarts and manual resumes. If a request would exceed the cap, the worker stops and sets `run_budget_exhausted` on the member-only detail. The existing round history stays available.
+
 Before round one, the worker snapshots cached ranges in the negotiation city. A proposal that switches venue types uses the new type's ranges from the same snapshot. For a plan with `cost_basis: "venue_rental"`, allocations, contributions, and `total_paise` cover hall rent. Plans saved before cost basis was introduced use the prior function estimate convention.
 
 Each round uses a CrewAI Flow to generate a proposal, collect both side agents' reactions, and finalize the result. The worker owns retries and stores completed rounds in Supabase. CrewAI telemetry and tracing are disabled.
@@ -64,3 +66,7 @@ All `/api/v1` routes use the signed-in user's Supabase access token as a bearer 
 | `POST /api/v1/negotiations/{id}/attempts` | Create a fresh negotiation from a terminal one, keeping membership. Both sides confirm new submissions independently and can reuse their own previous input. Return `201` for creation or `200` with an existing successor on retry. |
 
 Use `401` for invalid authentication, `404` for unavailable resources or invalid invite tokens, `409` for conflicting state, `422` for invalid input, and `429` for rate-limited operations. Test that unauthorized callers receive the same response for existing and absent negotiation IDs.
+
+An account can create five negotiations per rolling 24 hours. Creation replays use the original slot. Verified requests to start or submit share ten requests per IP per rolling hour, including replays and state conflicts. The API uses the ASGI client address. When deploying behind a proxy, configure Uvicorn to accept forwarded client addresses only from the trusted ingress and verify this with requests from separate clients.
+
+The versioned scope and abuse filters check submitted free text and model inputs and outputs. Rejections return a generic rephrasing or retry response. Audit records contain the filter name, version, boundary, and negotiation ID when one exists. Application OpenTelemetry spans go to console with round number, agent, provider, duration, and reported token count when available.

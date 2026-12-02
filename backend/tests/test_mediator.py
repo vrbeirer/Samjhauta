@@ -92,7 +92,7 @@ async def test_round_checks_hard_limits_and_stops_at_five(
         gap,
     ]
     if blocked_call is not None:
-        responses[blocked_call - 1] = OutOfScope("Rejected output.", "output")
+        responses[blocked_call - 1] = OutOfScope(["scope_guard"], "output")
     router.run.side_effect = responses
     history = [
         NegotiationRound(

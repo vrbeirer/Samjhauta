@@ -4,15 +4,16 @@ import json
 import os
 import unicodedata
 from datetime import datetime
+from ipaddress import IPv6Address, ip_address
 from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.contracts import Side
-from backend.scope import outside_scope
+from backend.scope import FILTER_VERSION, blocked_filters, trace_filter
 from backend.submissions import SideSubmission, SubmissionInput
 from backend.supabase import (
     AccessToken,
@@ -69,6 +70,7 @@ class NegotiationDetail(Negotiation):
     side: Side
     submissions: list[SideSubmission]
     run_retryable: bool = False
+    run_budget_exhausted: bool = False
 
 
 class StartedNegotiation(BaseModel):
@@ -91,12 +93,32 @@ async def negotiation_write(
         raise HTTPException(
             409, "The negotiation state or idempotency key conflicts with this request."
         )
+    if result.status_code == 429:
+        raise HTTPException(429, "Negotiation request limit reached.")
     if not result.is_success:
         raise HTTPException(502, "Unable to update the negotiation.")
     return result
 
 
-@router.put("/{negotiation_id}/submission")
+async def limit_negotiation_request(
+    request: Request, _user: VerifiedUser, client: Client
+) -> None:
+    try:
+        address = ip_address(request.client.host if request.client else "")
+    except ValueError as error:
+        raise HTTPException(503, "Negotiation service is unavailable.") from error
+    if isinstance(address, IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    secret = required_setting("NEGOTIATION_INVITE_SECRET").encode()
+    if len(secret) < 32:
+        raise HTTPException(503, "Negotiation service is unavailable.")
+    key = hmac.digest(secret, b"request-limit:" + address.packed, "sha256").hex()
+    await negotiation_write(client, "limit_negotiation_request", {"p_key": key})
+
+
+@router.put(
+    "/{negotiation_id}/submission", dependencies=[Depends(limit_negotiation_request)]
+)
 async def submit_side(
     negotiation_id: UUID,
     body: SubmissionInput,
@@ -106,14 +128,30 @@ async def submit_side(
     response: Response,
 ) -> SideSubmission:
     submission = body.model_dump(mode="json")
-    blocked_field = next(
-        (
-            name
-            for name in ("venue_preference", "flexibility_notes")
-            if outside_scope(submission[name])
-        ),
-        None,
-    )
+    hits = [
+        {"field": field, "filter_name": name}
+        for field in ("venue_preference", "flexibility_notes")
+        for name in blocked_filters(submission[field])
+    ]
+    if hits:
+        await negotiation_write(
+            client,
+            "audit_submission_filters",
+            {
+                "p_negotiation_id": str(negotiation_id),
+                "p_user_id": str(user.id),
+                "p_hits": hits,
+                "p_version": FILTER_VERSION,
+            },
+        )
+        for hit in hits:
+            trace_filter(
+                hit["filter_name"],
+                "input",
+                negotiation_id=str(negotiation_id),
+                field=hit["field"],
+            )
+        raise HTTPException(422, "Please rephrase the flagged submission text.")
     result = await negotiation_write(
         client,
         "submit_negotiation_side",
@@ -121,17 +159,13 @@ async def submit_side(
             "p_negotiation_id": str(negotiation_id),
             "p_user_id": str(user.id),
             "p_key": str(idempotency_key),
-            "p_request_hash": None
-            if blocked_field
-            else hashlib.sha256(
+            "p_request_hash": hashlib.sha256(
                 json.dumps(submission, sort_keys=True).encode()
             ).hexdigest(),
-            "p_submission": None if blocked_field else submission,
-            "p_blocked_field": blocked_field,
+            "p_submission": submission,
+            "p_blocked_field": None,
         },
     )
-    if blocked_field:
-        raise HTTPException(422, "Keep submissions within wedding logistics.")
     try:
         saved = SideSubmission.model_validate_json(result.content)
     except ValidationError as error:
@@ -142,7 +176,11 @@ async def submit_side(
     return saved
 
 
-@router.post("/{negotiation_id}/start", status_code=202)
+@router.post(
+    "/{negotiation_id}/start",
+    status_code=202,
+    dependencies=[Depends(limit_negotiation_request)],
+)
 async def start_negotiation(
     negotiation_id: UUID,
     user: VerifiedUser,
@@ -175,20 +213,29 @@ async def create_negotiation(
     response: Response,
 ) -> CreatedNegotiation:
     city = " ".join(unicodedata.normalize("NFKC", body.city).split())
-    if outside_scope(city):
+    if hits := blocked_filters(city):
         try:
             logged = await client.post(
                 "/rest/v1/audit_log",
                 headers=server_headers(),
-                json={
-                    "event_type": "scope_guard",
-                    "payload": {"boundary": "input", "field": "city"},
-                },
+                json=[
+                    {
+                        "event_type": name,
+                        "payload": {
+                            "boundary": "input",
+                            "field": "city",
+                            "filter_version": FILTER_VERSION,
+                        },
+                    }
+                    for name in hits
+                ],
             )
             logged.raise_for_status()
         except httpx.HTTPError as error:
             raise HTTPException(503, "Negotiation service is unavailable.") from error
-        raise HTTPException(422, "Enter a city name in scope for wedding logistics.")
+        for name in hits:
+            trace_filter(name, "input", field="city")
+        raise HTTPException(422, "Please rephrase the city name.")
     if (
         not 1 <= len(city) <= 120
         or not any(character.isalpha() for character in city)
@@ -263,7 +310,7 @@ async def get_negotiation(
             headers=user_headers(access_token),
             params={
                 "id": f"eq.{negotiation_id}",
-                "select": f"{NEGOTIATION_FIELDS},run_retryable,negotiation_members(side),side_submissions(*)",
+                "select": f"{NEGOTIATION_FIELDS},run_retryable,run_budget_exhausted,negotiation_members(side),side_submissions(*)",
             },
         )
     except httpx.RequestError as error:

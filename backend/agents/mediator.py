@@ -159,6 +159,7 @@ class NegotiationRoundFlow(Flow):
                 "Explain any tradeoffs or conflicts in wedding logistics terms.",
                 {
                     "city": self.city,
+                    "round_number": self.round_number,
                     "submission": position,
                     "proposal": plan_data,
                     "vendor_estimates": [
