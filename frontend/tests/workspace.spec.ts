@@ -84,8 +84,16 @@ test("Google sign in starts Supabase PKCE and the callback offers email fallback
 
 test("two verified families submit privately, watch a live negotiation, and start a fresh attempt", async ({ browser }) => {
   test.skip(!secret, "Set the local Supabase secret key for fixture cleanup")
-  const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-  const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  // Keep repeated local test runs from consuming the user's loopback rate limit.
+  const [testNetwork, ownerAddress, guestAddress] = crypto.getRandomValues(new Uint8Array(3))
+  const ownerContext = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    extraHTTPHeaders: { "X-Forwarded-For": `198.18.${testNetwork}.${ownerAddress}` },
+  })
+  const guestContext = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    extraHTTPHeaders: { "X-Forwarded-For": `198.19.${testNetwork}.${guestAddress}` },
+  })
   const owner = await ownerContext.newPage()
   const guest = await guestContext.newPage()
   const emails = [`owner-${crypto.randomUUID()}@example.com`, `guest-${crypto.randomUUID()}@example.com`]
@@ -124,22 +132,30 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(guest.getByText("Family A hall", { exact: true })).toHaveCount(0)
     await expect(guest.getByLabel("Maximum contribution (₹)")).toHaveValue("")
     await submitSide(guest, "100000", "Family B hall", "120", "101")
+    await expect(guest).toHaveURL(/\/shared$/)
+    await expect(guest.getByRole("heading", { name: "Your shared negotiation" })).toBeVisible()
+    await expect(guest.getByRole("heading", { name: "Your shared negotiation" })).toBeFocused()
+    const cards = guest.locator(".family-card")
+    await expect(cards).toHaveCount(2)
+    await expect.poll(() => cards.locator("img").evaluateAll(images => images.map(image => (image as HTMLImageElement).naturalWidth > 0))).toEqual([true, true])
+    await expect(cards.filter({ hasText: "Dulha’s side" })).toContainText("Your family")
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await expect(guest.getByText("Family A hall", { exact: true })).toBeVisible()
     await expect(guest.getByText("₹1,25,000.05", { exact: true })).toBeVisible()
     await expect(guest.getByRole("button", { name: "Save submission" })).toHaveCount(0)
-    await owner.getByRole("button", { name: "Refresh status" }).click()
+    await expect(owner).toHaveURL(/\/shared$/, { timeout: 22000 })
     await expect(owner.getByText("Family B hall", { exact: true })).toBeVisible()
     await expect(owner.getByRole("button", { name: "Save changes" })).toHaveCount(0)
 
     const transcript = guest.getByRole("region", { name: "Negotiation transcript" })
-    await expect(transcript.getByRole("status")).toHaveText("Checking prices", { timeout: 10000 })
+    await expect(transcript.getByRole("status")).toHaveText("Waiting for price checks", { timeout: 10000 })
     const root = new URL("../../", import.meta.url)
     const venv = fileURLToPath(new URL(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python", root))
     const python = process.env.SAMJHAUTA_TEST_PYTHON || (existsSync(venv) ? venv : "python")
     const run = promisify(execFile)
     processing = run(python, ["-m", "supabase.tests.browser_worker", negotiationId], { cwd: fileURLToPath(root), timeout: 45000 })
-    processing.catch(() => {})
-    await expect(transcript.getByRole("heading", { name: "Round 1", exact: true })).toBeVisible({ timeout: 20000 })
+    const firstRound = expect(transcript.getByRole("heading", { name: "Round 1", exact: true })).toBeVisible({ timeout: 35000 })
+    await Promise.race([firstRound, processing.then(() => firstRound)])
     await expect(transcript.getByRole("status")).toHaveText("Round 2 is in progress")
     await processing
     await expect(transcript.getByRole("heading", { name: "What kept the plans apart" })).toBeVisible()

@@ -119,14 +119,21 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft }
   </form>
 }
 
-export function SubmissionSummary({ submission }: { submission: Submission }) {
-  return <article className="card">
-    <h2>{sideName[submission.side]}</h2>
+export function SubmissionSummary({ submission, ownSide }: { submission: Submission; ownSide: boolean }) {
+  return <article className="card family-card" data-side={submission.side}>
+    <header className="family-card-heading">
+      <img src={`/${submission.side}-portrait.webp`} width={64} height={64} alt="" />
+      <div>
+        <h3>{sideName[submission.side]}</h3>
+        <p className="caption">{ownSide ? "Your family" : "Other family"}</p>
+      </div>
+    </header>
     <dl className="summary-list">
-      <div><dt>Maximum contribution</dt><dd>{rupees(submission.budget_paise, true)}</dd></div>
-      <div><dt>Guest range</dt><dd>{submission.minimum_guest_count.toLocaleString("en-IN")} to {submission.guest_count.toLocaleString("en-IN")}</dd></div>
-      <div><dt>Functions</dt><dd>{submission.functions.map(item => titles[item] + (submission.required_functions.includes(item) ? " (required)" : "")).join(", ")}</dd></div>
-      <div><dt>Venue preference</dt><dd>{submission.venue_preference}</dd></div>
+      <div><dt><IndianRupee size={16} aria-hidden="true" /> Maximum contribution</dt><dd>{rupees(submission.budget_paise, true)}</dd></div>
+      <div><dt><UsersRound size={16} aria-hidden="true" /> Guest range</dt><dd>{submission.minimum_guest_count.toLocaleString("en-IN")} to {submission.guest_count.toLocaleString("en-IN")}</dd></div>
+      <div><dt><CalendarDays size={16} aria-hidden="true" /> Functions</dt><dd><ul className="family-functions">{submission.functions.map(item =>
+        <li key={item}>{titles[item]}{submission.required_functions.includes(item) && <small>Required</small>}</li>)}</ul></dd></div>
+      <div><dt><MapPin size={16} aria-hidden="true" /> Venue preference</dt><dd>{submission.venue_preference}</dd></div>
       {submission.flexibility_notes && <div><dt>Flexibility notes</dt><dd>{submission.flexibility_notes}</dd></div>}
     </dl>
   </article>

@@ -1,3 +1,4 @@
+import { ArrowDown, ListChecks } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { api, ApiError, message, rupees, sideName, stateName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
 import { Button, ErrorMessage } from "./ui"
@@ -149,16 +150,23 @@ export function Transcript({ negotiation, token, navigate }: {
     progress.state !== "ACCEPTED" && progress.state !== "FLAGGED_GAP"
   return <section className="transcript" aria-labelledby="transcript-title">
     <header className="card stack live-progress">
-      <h2 id="transcript-title">Negotiation transcript</h2>
+      <div className="section-heading">
+        <ListChecks size={22} aria-hidden="true" />
+        <h2 id="transcript-title">Negotiation transcript</h2>
+      </div>
       <div role="status" aria-live="polite">
         {connection === "reconnecting" ? "Reconnecting to the transcript…" :
           progress.run_budget_exhausted ? "This negotiation reached its model usage limit." :
           progress.run_retryable ? "This step is waiting to retry." :
-          progress.state === "NEGOTIATING" ? `Round ${current} is in progress` : stateName[progress.state]}
+          progress.state === "NEGOTIATING" ? `Round ${current} is in progress` :
+          progress.state === "VENDOR_GROUNDING" ? "Waiting for price checks" : stateName[progress.state]}
       </div>
-      {running && <p className="muted">Completed rounds appear here as they’re saved.</p>}
+      {running && <p className="muted">{progress.state === "NEGOTIATING"
+        ? "Each round shows a proposed plan and how the families responded. The outcome appears here when the negotiation ends."
+        : "The negotiation needs venue prices before it can propose a plan. The outcome will appear here when the negotiation ends."}</p>}
       {progress.run_retryable && !outcome && <Button type="button" variant="outline" disabled={busy} onClick={() => void requestAction("start")}>Retry negotiation</Button>}
       <ErrorMessage error={error} />
+      <a className="transcript-jump" href="#family-submissions">Compare family submissions <ArrowDown size={16} aria-hidden="true" /></a>
     </header>
     {outcome && <article className="card stack final-outcome">
       <h2>{outcome.state === "ACCEPTED" ? "Agreed wedding plan" : "What kept the plans apart"}</h2>

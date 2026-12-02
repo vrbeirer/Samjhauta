@@ -1,5 +1,5 @@
 import { LogOut, Moon, Sun } from "lucide-react"
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
 import { authClient } from "./api"
 import { AuthView, resetKey } from "./auth"
@@ -32,14 +32,14 @@ export default function App() {
   const [authProblem, setAuthProblem] = useState("")
   const [signingOut, setSigningOut] = useState(false)
 
-  function navigate(next: string, replace = false) {
+  const navigate = useCallback((next: string, replace = false) => {
     if (location.pathname !== next || location.search) {
       if (replace) history.replaceState(null, "", next)
       else history.pushState(null, "", next)
     }
     setPath(next)
     window.scrollTo(0, 0)
-  }
+  }, [])
 
   const client = authClient
   useEffect(() => {
@@ -61,7 +61,7 @@ export default function App() {
       }
     })
     return () => subscription.unsubscribe()
-  }, [client])
+  }, [client, navigate])
 
   function setRecovery(active: boolean) {
     if (active) sessionStorage.setItem(resetKey, "active")
@@ -90,7 +90,7 @@ export default function App() {
     }
   }
 
-  const detail = /^\/negotiations\/([0-9a-f-]{36})$/i.exec(path)
+  const detail = /^\/negotiations\/([0-9a-f-]{36})(\/shared)?$/i.exec(path)
   const join = path === "/join" || Boolean(inviteToken)
   return <>
     <a className="skip-link" href="#main">Skip to content</a>
@@ -121,7 +121,7 @@ export default function App() {
             <ErrorMessage error={authProblem} />
             <Suspense fallback={<div className="skeleton" role="status" aria-label="Loading your workspace" />}>
               {join ? <JoinView inviteToken={inviteToken} token={session.access_token} email={session.user.email} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
-              detail ? <NegotiationView key={detail[1]} id={detail[1]} token={session.access_token} userId={session.user.id} navigate={navigate} /> :
+              detail ? <NegotiationView key={detail[1]} id={detail[1]} sharedRoute={Boolean(detail[2])} token={session.access_token} userId={session.user.id} navigate={navigate} /> :
                 ["/app", "/signin", "/signup", "/auth/callback"].includes(path) ? <Dashboard token={session.access_token} navigate={navigate} /> :
                   <section className="card stack"><h1>Page unavailable</h1><Button asChild><a href="/app">Your negotiations</a></Button></section>}
             </Suspense>

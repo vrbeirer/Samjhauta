@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
+import { ArrowLeft, ArrowRight, Check, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ApiError, api, message, sideName, stateName, type Invite, type Negotiation, type Side, type Submission, type Summary } from "./api"
 import { SubmissionForm, SubmissionSummary } from "./submission"
@@ -71,7 +71,7 @@ export function Dashboard({ token, navigate }: { token: string; navigate: (path:
         {error && <Button type="button" variant="outline" onClick={() => void load(items.length ? cursor : null)}>Try again</Button>}
         {!loading && !error && items.length === 0 && <div className="empty-state">
           <h3>No negotiations yet</h3>
-          <p className="muted">Start a negotiation to invite the other family. If you received an invitation, open the link they sent you.</p>
+          <p className="muted">Creating a negotiation gives you a private invite to send. If the other family already invited you, open their link.</p>
         </div>}
         {items.length > 0 && <ul className="plans-list">
           {items.map(item => <li key={item.id}>
@@ -185,14 +185,15 @@ function Invitation({ token, id, refreshVersion }: { token: string; id: string; 
   </aside>
 }
 
-export function NegotiationView({ id, token, userId, navigate }: {
-  id: string; token: string; userId: string; navigate: (path: string) => void
+export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
+  id: string; sharedRoute: boolean; token: string; userId: string; navigate: (path: string, replace?: boolean) => void
 }) {
   const [negotiation, setNegotiation] = useState<Negotiation | null>(null)
   const [draft, setDraft] = useState<Submission>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [inviteVersion, setInviteVersion] = useState(0)
+  const heading = useRef<HTMLHeadingElement>(null)
   const requestVersion = useRef(0)
   const load = useCallback(async (signal?: AbortSignal) => {
     const request = ++requestVersion.current
@@ -233,6 +234,12 @@ export function NegotiationView({ id, token, userId, navigate }: {
   }, [load])
   const state = negotiation?.state
   const submitted = negotiation?.submissions.some(item => item.side === negotiation.side)
+  const shared = Boolean(state && state !== "CREATED")
+  useEffect(() => {
+    if (!state || sharedRoute === shared) return
+    navigate(`/negotiations/${id}${shared ? "/shared" : ""}`, true)
+    if (shared) heading.current?.focus({ preventScroll: true })
+  }, [id, navigate, shared, sharedRoute, state])
   useEffect(() => {
     if (!(state === "CREATED" && submitted)) return
     const controller = new AbortController()
@@ -251,17 +258,20 @@ export function NegotiationView({ id, token, userId, navigate }: {
       ? <Button type="button" variant="outline" onClick={refresh} disabled={busy}>Try again</Button>
       : <div className="skeleton" role="status" aria-label="Loading negotiation" />)}
     {negotiation && <>
-      <div className="page-heading detail-heading">
+      <div className={`page-heading detail-heading${shared ? " shared-heading" : ""}`}>
         <div>
           <p className="eyebrow"><MapPin size={15} aria-hidden="true" /> {negotiation.city}</p>
-          <h1>{sideName[negotiation.side]}</h1>
-          {negotiation.state === "CREATED" && <p className="muted">{stateName[negotiation.state]}</p>}
+          <h1 ref={heading} tabIndex={-1}>{shared ? "Your shared negotiation" : sideName[negotiation.side]}</h1>
+          {!shared && <p className="muted">{submitted
+            ? "Waiting for the other family. You can edit your answers until they submit."
+            : "Set your family’s budget, guest range, and wedding preferences."}</p>}
+          {shared && <p className="shared-ready"><Check size={16} aria-hidden="true" /> Both families submitted their preferences</p>}
           {negotiation.previous_attempt_id && <a className="prior-attempt-link"
             href={`/negotiations/${negotiation.previous_attempt_id}`}>View previous attempt</a>}
         </div>
         <Button type="button" variant="outline" onClick={refresh} disabled={busy}><RefreshCw size={16} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh status"}</Button>
       </div>
-      {negotiation.state === "CREATED" ?
+      {!shared ?
         <div className="workspace-grid">
           <SubmissionForm negotiation={negotiation} token={token} onSaved={load} onRefresh={load} draft={draft} />
           {negotiation.created_by === userId && !negotiation.previous_attempt_id ?
@@ -270,11 +280,19 @@ export function NegotiationView({ id, token, userId, navigate }: {
               <p className="muted">Each family sees only their own details until both submissions are saved. Then both submissions become visible and edits close.</p>
             </aside>}
         </div> :
-        <>
+        <div className="shared-workspace">
           <Transcript negotiation={negotiation} token={token} navigate={navigate} />
-          <p role="status" className="notice"><LockKeyhole size={16} aria-hidden="true" /> Both submissions are now visible to the two families. Editing is closed.</p>
-          <div className="summary-grid">{negotiation.submissions.map(item => <SubmissionSummary key={item.side} submission={item} />)}</div>
-        </>}
+          <section className="family-comparison" id="family-submissions" aria-labelledby="family-submissions-title">
+            <header>
+              <h2 id="family-submissions-title">What each family submitted</h2>
+              <p className="muted"><LockKeyhole size={15} aria-hidden="true" /> Both families can view these details. Editing is closed.</p>
+            </header>
+            <div className="summary-grid">{(["dulhan", "dulha"] as const).map(side => {
+              const submission = negotiation.submissions.find(item => item.side === side)
+              return submission && <SubmissionSummary key={side} submission={submission} ownSide={side === negotiation.side} />
+            })}</div>
+          </section>
+        </div>}
     </>}
   </>
 }
