@@ -1,0 +1,23 @@
+name: Start test Supabase
+description: Start the repository's local Supabase stack and export test credentials.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        # Use a CI-only database port to avoid collisions on the hosted runner.
+        jq '.db.port = 15432' supabase/config.jsonc > "$RUNNER_TEMP/supabase-config.jsonc"
+        mv "$RUNNER_TEMP/supabase-config.jsonc" supabase/config.jsonc
+        npx --yes supabase@3.4.0 start --exclude \
+          realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor \
+          > /dev/null
+        local_supabase="$(npx --yes supabase@3.4.0 status -o json)"
+        api_url="$(jq -er '.API_URL | select(. == "http://127.0.0.1:54321")' <<< "$local_supabase")"
+        publishable_key="$(jq -er '.PUBLISHABLE_KEY' <<< "$local_supabase")"
+        secret_key="$(jq -er '.SECRET_KEY' <<< "$local_supabase")"
+        printf '::add-mask::%s\n' "$publishable_key" "$secret_key"
+        {
+          printf 'SUPABASE_URL=%s\n' "$api_url"
+          printf 'SUPABASE_PUBLISHABLE_KEY=%s\n' "$publishable_key"
+          printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "$secret_key"
+        } >> "$GITHUB_ENV"

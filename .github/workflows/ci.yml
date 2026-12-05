@@ -23,21 +23,13 @@ jobs:
       - name: Lint
         run: python -m ruff check backend
       - name: Start local Supabase and Mailpit
-        run: >-
-          npx --yes supabase@3.4.0 start --exclude
-          realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
-          > /dev/null
+        uses: ./.github/actions/test-supabase
       - name: Test database policies and refresh claims
         run: npx --yes supabase@3.4.0 test db
       - name: Test with local Supabase integration enabled
-        run: |
-          local_supabase="$(npx --yes supabase@3.4.0 status -o json)"
-          export RUN_SUPABASE_INTEGRATION=1
-          SUPABASE_URL="$(jq -er '.API_URL | select(. == "http://127.0.0.1:54321")' <<< "$local_supabase")"
-          SUPABASE_PUBLISHABLE_KEY="$(jq -er '.PUBLISHABLE_KEY' <<< "$local_supabase")"
-          SUPABASE_SERVICE_ROLE_KEY="$(jq -er '.SECRET_KEY' <<< "$local_supabase")"
-          export SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY
-          python -m pytest -v -ra
+        env:
+          RUN_SUPABASE_INTEGRATION: "1"
+        run: python -m pytest -v -ra
       - name: Audit Python dependencies
         run: pipx run --python "$(command -v python)" --spec pip-audit==2.10.0 pip-audit --strict -r backend/requirements-dev.txt
 
@@ -54,18 +46,9 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r backend/requirements-dev.txt
       - name: Start local Supabase
-        run: >-
-          npx --yes supabase@3.4.0 start --exclude
-          realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
-          > /dev/null
+        uses: ./.github/actions/test-supabase
       - name: Evaluate negotiation outcomes
-        run: |
-          local_supabase="$(npx --yes supabase@3.4.0 status -o json)"
-          SUPABASE_URL="$(jq -er '.API_URL | select(. == "http://127.0.0.1:54321")' <<< "$local_supabase")"
-          SUPABASE_PUBLISHABLE_KEY="$(jq -er '.PUBLISHABLE_KEY' <<< "$local_supabase")"
-          SUPABASE_SERVICE_ROLE_KEY="$(jq -er '.SECRET_KEY' <<< "$local_supabase")"
-          export SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY
-          python -m pytest -v supabase/tests/outcome_eval.py
+        run: python -m pytest -v supabase/tests/outcome_eval.py
 
   frontend:
     runs-on: ubuntu-latest
