@@ -55,7 +55,8 @@ test("the public homepage works at mobile width with reduced motion", async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   const hero = page.getByRole("img", { name: /Two hands beside marigolds/ })
   await expect.poll(() => hero.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
-  await expect(page.locator(".hero-photo")).toHaveCSS("animation-name", "none")
+  await expect(page.locator(".hero-copy")).toHaveCSS("animation-name", "none")
+  await expect(page.getByRole("link", { name: "Start a wedding plan" }).first()).toBeInViewport()
   await page.getByRole("button", { name: "Set your own priorities" }).click()
   await expect(page.getByRole("button", { name: "Set your own priorities" })).toHaveAttribute("aria-expanded", "true")
   const planning = page.getByRole("img", { name: /Two open notebooks/ })
@@ -65,6 +66,30 @@ test("the public homepage works at mobile width with reduced motion", async ({ p
   await page.getByRole("link", { name: "Start a wedding plan" }).first().click()
   await expect(page).toHaveURL(/\/signup$/)
   await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible()
+})
+
+test("the desktop homepage loads the smaller hero and keeps its assets off the workspace route", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const assets = new Set<string>()
+  page.on("request", request => assets.add(new URL(request.url()).pathname))
+  const homeAsset = /^\/(?:assets\/home-[^/]+\.(?:js|css)|src\/home\.(?:tsx|css)|(?:wedding|planning)-table\.webp)$/
+  const appAsset = /^\/(?:assets\/(?:app|workspace)-[^/]+\.(?:js|css)|src\/(?:app|workspace)\.tsx)$/
+
+  await page.goto("/")
+  const hero = page.getByRole("img", { name: /Two hands beside marigolds/ })
+  await expect.poll(() => hero.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  expect(await hero.evaluate((image: HTMLImageElement) => new URL(image.currentSrc).pathname)).toBe("/wedding-table-small.webp")
+  expect(assets.has("/wedding-table.webp")).toBe(false)
+  expect([...assets].some(path => homeAsset.test(path))).toBe(true)
+  expect([...assets].some(path => appAsset.test(path))).toBe(false)
+
+  const workspace = await context.newPage()
+  const workspaceAssets = new Set<string>()
+  workspace.on("request", request => workspaceAssets.add(new URL(request.url()).pathname))
+  await workspace.goto("/app")
+  await expect(workspace.getByRole("main")).toBeVisible()
+  expect([...workspaceAssets].some(path => appAsset.test(path))).toBe(true)
+  expect([...workspaceAssets].some(path => homeAsset.test(path))).toBe(false)
 })
 
 test("Google sign in starts Supabase PKCE and the callback offers email fallback", async ({ page }) => {

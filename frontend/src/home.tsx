@@ -64,11 +64,10 @@ export default function Home() {
           <p className="hero-privacy"><LockKeyhole size={17} aria-hidden="true" /> Your details stay private until both sides submit.</p>
         </div>
         <div className="hero-photo">
-          <picture>
-            <source media="(max-width: 47rem)" srcSet="/wedding-table-small.webp" />
-            <img src="/wedding-table.webp" width="1536" height="1024" fetchPriority="high"
-              alt="Two hands beside marigolds and Banarasi silk at an Indian wedding" />
-          </picture>
+          <img src="/wedding-table.webp" width="1536" height="1024" fetchPriority="high"
+            srcSet="/wedding-table-small.webp 768w, /wedding-table.webp 1536w"
+            sizes="(max-width: 47rem) calc(100vw - 2.75rem), (max-width: 80rem) 45vw, 34rem"
+            alt="Two hands beside marigolds and Banarasi silk at an Indian wedding" />
           <span className="photo-rule" aria-hidden="true" />
         </div>
       </section>

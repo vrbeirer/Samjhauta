@@ -58,9 +58,8 @@ body { margin: 0; }
 .hero-link { font-size: .875rem; font-weight: 590; }
 .hero-privacy { display: flex; align-items: flex-start; gap: .5rem; font-size: .875rem; color: var(--muted); }
 .hero-privacy svg { margin-top: .15rem; color: var(--plum); }
-.hero-photo { position: relative; padding: .75rem .75rem 0 0; margin: 0; min-width: 0; animation: enter .9s .09s var(--ease) both; }
-.hero-photo picture { display: block; position: relative; z-index: 1; border-radius: 46% 46% .625rem .625rem / 31% 31% .625rem .625rem; overflow: clip; background: #ba8665; }
-.hero-photo img { display: block; width: 100%; height: auto; aspect-ratio: 1.04; object-fit: cover; object-position: 59% center; }
+.hero-photo { position: relative; padding: .75rem .75rem 0 0; margin: 0; min-width: 0; }
+.hero-photo img { display: block; position: relative; z-index: 1; width: 100%; height: auto; aspect-ratio: 1.04; object-fit: cover; object-position: 59% center; border-radius: 46% 46% .625rem .625rem / 31% 31% .625rem .625rem; background: #ba8665; }
 .photo-rule { position: absolute; inset: 0 0 .75rem .75rem; border: 1px solid #9d604a; border-radius: 46% 46% .625rem .625rem / 31% 31% .625rem .625rem; }
 
 .home-promise { padding-block: 4.5rem; background: #efd5c3; text-align: center; color: var(--plum); }
