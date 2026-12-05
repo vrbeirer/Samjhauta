@@ -11,6 +11,8 @@ The migration creates negotiation data, membership, invite digests, and the sign
 
 Apply pending migrations locally with `npx supabase@3.4.0 migration up`. Run `python -m pytest supabase/tests/test_negotiation_flow.py` with the same local test settings to exercise both outcomes using scripted model responses and temporary vendor-cache fixtures. The tests cover second-submission races, submission privacy, worker recovery, and the five-round cap.
 
+Run `python -m pytest -v supabase/tests/outcome_eval.py` with the same local Supabase keys on a dedicated test stack. The eval creates synthetic families through the API, grounds prices from fixtures, runs the negotiation worker, and checks the saved results visible to both members. It uses scripted provider responses and has its own CI job. Keep the regular worker stopped so it cannot claim the eval runs.
+
 For local testing with synthetic data and configured provider keys, `python -m backend.worker` runs the database-backed worker separately from Uvicorn. It reads the existing vendor cache. A second authenticated member and usable price records must exist for the run to proceed. Use the scripted integration tests for verification without provider credentials.
 
 ## Vendor price refresh

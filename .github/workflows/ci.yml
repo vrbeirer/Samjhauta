@@ -37,6 +37,52 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY="$(jq -er '.PUBLISHABLE_KEY' <<< "$local_supabase")"
           SUPABASE_SERVICE_ROLE_KEY="$(jq -er '.SECRET_KEY' <<< "$local_supabase")"
           export SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY
-          python -m pytest -ra
+          python -m pytest -v -ra
       - name: Audit Python dependencies
         run: pipx run --python "$(command -v python)" --spec pip-audit==2.10.0 pip-audit --strict -r backend/requirements-dev.txt
+
+  outcome-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Start local Supabase
+        run: >-
+          npx --yes supabase@3.4.0 start --exclude
+          realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+          > /dev/null
+      - name: Evaluate negotiation outcomes
+        run: |
+          local_supabase="$(npx --yes supabase@3.4.0 status -o json)"
+          SUPABASE_URL="$(jq -er '.API_URL | select(. == "http://127.0.0.1:54321")' <<< "$local_supabase")"
+          SUPABASE_PUBLISHABLE_KEY="$(jq -er '.PUBLISHABLE_KEY' <<< "$local_supabase")"
+          SUPABASE_SERVICE_ROLE_KEY="$(jq -er '.SECRET_KEY' <<< "$local_supabase")"
+          export SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY
+          python -m pytest -v supabase/tests/outcome_eval.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=high
+      - name: Type-check and build
+        run: npm run build
