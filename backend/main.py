@@ -5,15 +5,17 @@ from typing import Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from backend.ingress import frontend_origins, trusted_ingress_networks
 from backend.negotiations import invites_router
 from backend.negotiations import router as negotiations_router
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     deployment = os.getenv("SAMJHAUTA_DEPLOYMENT", "local")
     render_preview = os.getenv("IS_PULL_REQUEST")
     vercel_environment = os.getenv("VERCEL_ENV")
@@ -30,21 +32,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         raise RuntimeError(
             "Samjhauta cannot start in preview, staging, or an unknown deployment."
         )
+    app.state.trusted_ingress = trusted_ingress_networks()
     yield
 
 
-app = FastAPI(
-    title="Samjhauta",
-    lifespan=lifespan,
-    openapi_url=None,
-    docs_url=None,
-    redoc_url=None,
-)
-app.include_router(negotiations_router)
-app.include_router(invites_router)
-
-
-@app.exception_handler(RequestValidationError)
 async def invalid_request(_: Request, error: RequestValidationError) -> JSONResponse:
     return JSONResponse(
         status_code=422,
@@ -67,6 +58,34 @@ class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
 
 
-@app.get("/health")
 def health() -> HealthResponse:
     return HealthResponse()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="Samjhauta",
+        lifespan=lifespan,
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=frontend_origins(),
+        allow_methods=["GET", "POST", "PUT"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "Last-Event-ID",
+        ],
+    )
+    app.include_router(negotiations_router)
+    app.include_router(invites_router)
+    app.add_exception_handler(RequestValidationError, invalid_request)
+    app.add_api_route("/health", health, methods=["GET"])
+    return app
+
+
+app = create_app()

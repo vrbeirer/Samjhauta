@@ -1,7 +1,9 @@
 import httpx
 import pytest
+from starlette.requests import Request
 
-from backend.main import app
+from backend.ingress import client_ip
+from backend.main import app, create_app
 
 pytestmark = pytest.mark.anyio
 
@@ -23,6 +25,8 @@ def clean_deployment_settings(monkeypatch):
         "SUPABASE_URL",
         "SUPABASE_PUBLISHABLE_KEY",
         "SUPABASE_SERVICE_ROLE_KEY",
+        "FRONTEND_ORIGIN",
+        "TRUSTED_INGRESS_NETWORKS",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -87,3 +91,76 @@ async def test_health_is_public_and_docs_routes_are_absent(monkeypatch, environm
         assert (await client.get("/health")).status_code == 200
         for path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
             assert (await client.get(path)).status_code == 404
+
+
+async def test_cors_allows_the_production_origin_and_stream_headers(monkeypatch):
+    monkeypatch.setenv("FRONTEND_ORIGIN", "https://samjhauta.example.test/")
+    instance = create_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=instance), base_url="http://testserver"
+    ) as client:
+        headers = {
+            "Origin": "https://samjhauta.example.test",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization,last-event-id",
+        }
+        path = "/api/v1/negotiations/00000000-0000-0000-0000-000000000001/events"
+        allowed = await client.options(path, headers=headers)
+        assert allowed.status_code == 200
+        assert allowed.headers["access-control-allow-origin"] == headers["Origin"]
+        assert "Last-Event-ID" in allowed.headers["access-control-allow-headers"]
+        rejected = await client.options(
+            path, headers={**headers, "Origin": "https://preview.example.test"}
+        )
+        assert rejected.status_code == 400
+        assert "access-control-allow-origin" not in rejected.headers
+
+
+@pytest.mark.parametrize(
+    ("peer", "headers", "expected"),
+    [
+        ("192.0.2.2", [(b"cf-connecting-ip", b"203.0.113.4")], "192.0.2.2"),
+        (
+            "198.51.100.2",
+            [(b"cf-connecting-ip", b"203.0.113.4"), (b"x-forwarded-for", b"192.0.2.1")],
+            "203.0.113.4",
+        ),
+        ("198.51.100.2", [(b"cf-connecting-ip", b"203.0.113.5")], "203.0.113.5"),
+        (
+            "198.51.100.2",
+            [
+                (b"cf-connecting-ip", b"203.0.113.4"),
+                (b"cf-connecting-ip", b"203.0.113.5"),
+            ],
+            None,
+        ),
+        ("198.51.100.2", [(b"x-forwarded-for", b"203.0.113.4")], None),
+    ],
+)
+async def test_only_trusted_peers_supply_the_client_address(
+    monkeypatch, peer, headers, expected
+):
+    monkeypatch.setenv("TRUSTED_INGRESS_NETWORKS", "198.51.100.0/24")
+    instance = create_app()
+    async with instance.router.lifespan_context(instance):
+        request = Request(
+            {
+                "type": "http",
+                "app": instance,
+                "client": (peer, 1234),
+                "headers": headers,
+            }
+        )
+        if expected is None:
+            with pytest.raises(ValueError):
+                client_ip(request)
+        else:
+            assert str(client_ip(request)) == expected
+
+
+async def test_cannot_trust_every_ingress_address(monkeypatch):
+    monkeypatch.setenv("TRUSTED_INGRESS_NETWORKS", "0.0.0.0/0")
+    instance = create_app()
+    with pytest.raises(RuntimeError, match="every address"):
+        async with instance.router.lifespan_context(instance):
+            pytest.fail("The application accepted a world-trusted ingress.")

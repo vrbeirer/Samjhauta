@@ -1,6 +1,6 @@
 import { ArrowDown, ListChecks } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { api, ApiError, message, rupees, sideName, stateName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
+import { api, apiUrl, ApiError, message, rupees, sideName, stateName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
 import { Button, ErrorMessage } from "./ui"
 
 const constraintLabel = { budget: "Contribution limits", functions: "Required functions", guest_count: "Guest count", venue: "Venue and pricing" }
@@ -87,7 +87,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
         try {
           const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "text/event-stream" }
           if (cursor.current) headers["Last-Event-ID"] = String(cursor.current)
-          const response = await fetch(`/api/v1/negotiations/${id}/events`, { headers, signal, cache: "no-store" })
+          const response = await fetch(apiUrl(`/negotiations/${id}/events`), { headers, signal, cache: "no-store" })
           if ([401, 403, 404].includes(response.status)) {
             setConnection("closed")
             setRounds([])

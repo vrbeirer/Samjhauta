@@ -7,7 +7,6 @@ import os
 import unicodedata
 from collections.abc import AsyncIterator
 from datetime import datetime
-from ipaddress import IPv6Address, ip_address
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -18,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from backend.agents.schemas import GapReport, NegotiationRound, Plan
 from backend.contracts import Side
+from backend.ingress import client_ip
 from backend.scope import FILTER_VERSION, blocked_filters, trace_filter
 from backend.submissions import SideSubmission, SubmissionInput
 from backend.supabase import (
@@ -242,11 +242,9 @@ async def limit_negotiation_request(
     request: Request, _user: VerifiedUser, client: Client
 ) -> None:
     try:
-        address = ip_address(request.client.host if request.client else "")
+        address = client_ip(request)
     except ValueError as error:
         raise HTTPException(503, "Negotiation service is unavailable.") from error
-    if isinstance(address, IPv6Address) and address.ipv4_mapped:
-        address = address.ipv4_mapped
     key = hmac.digest(
         invite_secret(), b"request-limit:" + address.packed, "sha256"
     ).hex()

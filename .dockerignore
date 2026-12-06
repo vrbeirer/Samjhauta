@@ -1,0 +1,6 @@
+**
+!backend/
+!backend/**
+backend/tests/
+**/__pycache__/
+**/*.pyc

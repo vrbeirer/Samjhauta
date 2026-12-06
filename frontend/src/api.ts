@@ -1,6 +1,11 @@
 import { createClient } from "@supabase/supabase-js"
 
-const { VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY } = import.meta.env
+const { VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_API_ORIGIN } = import.meta.env
+const apiOrigin = VITE_API_ORIGIN?.replace(/\/$/, "") ?? ""
+
+export function apiUrl(path: string) {
+  return `${apiOrigin}/api/v1${path}`
+}
 
 export const authClient = VITE_SUPABASE_URL && VITE_SUPABASE_PUBLISHABLE_KEY
   ? createClient(VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, {
@@ -75,7 +80,7 @@ export async function api<T>(token: string, path: string, options: RequestInit =
   const headers = new Headers(options.headers)
   headers.set("Authorization", `Bearer ${token}`)
   if (options.body) headers.set("Content-Type", "application/json")
-  const response = await fetch(`/api/v1${path}`, { ...options, headers, cache: "no-store" })
+  const response = await fetch(apiUrl(path), { ...options, headers, cache: "no-store" })
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
     const fallback = response.status === 422 ? "Check the form and try again." : "The request could not be completed. Try again."
