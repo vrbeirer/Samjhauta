@@ -8,7 +8,7 @@ Apply the SQL migrations to the Samjhauta project. Configure the site URL and ex
 
 ## Render
 
-The [Blueprint](../render.yaml) defines the free API, a paid worker, and a paid hourly vendor refresh job. The API uses the same Dockerfile as the worker and refresh job. The latter two run their own module commands from the Blueprint. The purge job runs in Supabase.
+The [Blueprint](../render.yaml) creates one free web service. With `SAMJHAUTA_RUN_JOBS=1`, the API also processes the database queue and checks for due venue refreshes on startup and hourly while awake. Render can spin down after inactivity. Queued runs and retry checkpoints survive in Supabase and resume when the app wakes. The purge job runs separately in Supabase. [Render free instances](https://render.com/docs/free)
 
 Build and check the image locally before deploying it. Use a free local port and point the host-side check at that port.
 
@@ -20,7 +20,7 @@ curl --fail http://127.0.0.1:18000/health
 
 Use `/health` for the Render HTTP probe. Set `FRONTEND_ORIGIN` to the canonical HTTPS Vercel origin. Set `TRUSTED_INGRESS_NETWORKS` only to verified socket peers on the public ingress path. The Docker entrypoint disables Uvicorn's generic forwarded-header handling. The API uses `CF-Connecting-IP` only from configured peers, and otherwise uses the socket peer. Render private-network requests can bypass Cloudflare. Verify the peer allowlist and quotas with two real clients before accepting public submissions. [Render ingress guidance](https://render.com/articles/host-pocketbase-on-render)
 
-Use the Supabase server key on Render only. Supply a configured LLM provider key to the worker. Store any additional fallback keys there using the names in [the environment template](../.env.example).
+Use the Supabase server key on Render only. Use a Groq key on its free tier and leave paid provider accounts and billing disabled. Existing app limits are five new negotiations per account per 24 hours, ten combined start and submission requests per IP per hour, five rounds per negotiation, and 64 provider attempts per negotiation. Keep the Render workspace without a payment method so exhausted usage allowances pause service instead of incurring charges. [Render billing behavior](https://render.com/docs/faq#all-of-my-services-run-on-free-instances-can-i-still-be-billed)
 
 ## Vercel
 

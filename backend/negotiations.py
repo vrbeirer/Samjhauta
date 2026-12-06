@@ -261,6 +261,7 @@ async def submit_side(
     user: VerifiedUser,
     client: Client,
     response: Response,
+    request: Request,
 ) -> SideSubmission:
     submission = body.model_dump(mode="json")
     hits = [
@@ -308,6 +309,8 @@ async def submit_side(
             502, "Negotiation service returned an invalid response."
         ) from error
     response.headers["Cache-Control"] = "no-store"
+    if wake_worker := getattr(request.app.state, "wake_worker", None):
+        wake_worker()
     return saved
 
 
@@ -321,6 +324,7 @@ async def start_negotiation(
     user: VerifiedUser,
     client: Client,
     response: Response,
+    request: Request,
 ) -> StartedNegotiation:
     result = await negotiation_write(
         client,
@@ -334,6 +338,8 @@ async def start_negotiation(
             502, "Negotiation service returned an invalid response."
         ) from error
     response.headers["Cache-Control"] = "no-store"
+    if wake_worker := getattr(request.app.state, "wake_worker", None):
+        wake_worker()
     return started
 
 
@@ -622,7 +628,13 @@ async def read_snapshot_row(
         return rows[0]
     except httpx.RequestError as error:
         raise HTTPException(503, "Negotiation service is unavailable.") from error
-    except (httpx.HTTPStatusError, ValueError, IndexError, KeyError, TypeError) as error:
+    except (
+        httpx.HTTPStatusError,
+        ValueError,
+        IndexError,
+        KeyError,
+        TypeError,
+    ) as error:
         raise HTTPException(
             502, "Unable to read the negotiation transcript."
         ) from error

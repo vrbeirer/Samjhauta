@@ -1,3 +1,4 @@
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -9,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from backend import vendor_refresh, worker
 from backend.ingress import frontend_origins, trusted_ingress_networks
 from backend.negotiations import invites_router
 from backend.negotiations import router as negotiations_router
@@ -33,7 +35,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "Samjhauta cannot start in preview, staging, or an unknown deployment."
         )
     app.state.trusted_ingress = trusted_ingress_networks()
-    yield
+    if os.getenv("SAMJHAUTA_RUN_JOBS") != "1":
+        yield
+        return
+
+    wake = asyncio.Event()
+    app.state.wake_worker = wake.set
+    async with asyncio.TaskGroup() as jobs:
+        negotiation_job = jobs.create_task(worker.serve(wake))
+        pricing_job = jobs.create_task(vendor_refresh.serve())
+        try:
+            yield
+        finally:
+            negotiation_job.cancel()
+            pricing_job.cancel()
+            del app.state.wake_worker
 
 
 async def invalid_request(_: Request, error: RequestValidationError) -> JSONResponse:

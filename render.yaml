@@ -15,6 +15,8 @@ services:
     envVars:
       - key: SAMJHAUTA_DEPLOYMENT
         value: production
+      - key: SAMJHAUTA_RUN_JOBS
+        value: "1"
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_PUBLISHABLE_KEY
@@ -27,36 +29,5 @@ services:
         sync: false
       - key: TRUSTED_INGRESS_NETWORKS
         sync: false
-
-  - name: samjhauta-worker
-    type: worker
-    runtime: docker
-    region: singapore
-    branch: main
-    plan: starter
-    autoDeployTrigger: checksPass
-    dockerCommand: python -m backend.worker
-    previews:
-      generation: "off"
-    envVars:
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
       - key: GROQ_API_KEY
-        sync: false
-
-  - name: samjhauta-vendor-refresh
-    type: cron
-    runtime: docker
-    region: singapore
-    branch: main
-    plan: starter
-    autoDeployTrigger: checksPass
-    schedule: "23 * * * *"
-    dockerCommand: python -m backend.vendor_refresh
-    envVars:
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false

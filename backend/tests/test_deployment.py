@@ -1,7 +1,10 @@
+import asyncio
+
 import httpx
 import pytest
 from starlette.requests import Request
 
+from backend import vendor_refresh, worker
 from backend.ingress import client_ip
 from backend.main import app, create_app
 
@@ -27,6 +30,7 @@ def clean_deployment_settings(monkeypatch):
         "SUPABASE_SERVICE_ROLE_KEY",
         "FRONTEND_ORIGIN",
         "TRUSTED_INGRESS_NETWORKS",
+        "SAMJHAUTA_RUN_JOBS",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -164,3 +168,40 @@ async def test_cannot_trust_every_ingress_address(monkeypatch):
     with pytest.raises(RuntimeError, match="every address"):
         async with instance.router.lifespan_context(instance):
             pytest.fail("The application accepted a world-trusted ingress.")
+
+
+async def test_embedded_jobs_wake_and_stop_with_the_app(monkeypatch):
+    worker_ready = asyncio.Event()
+    pricing_ready = asyncio.Event()
+    worker_woken = asyncio.Event()
+    stopped = set()
+
+    async def fake_worker(wake):
+        worker_ready.set()
+        try:
+            await wake.wait()
+            worker_woken.set()
+            await asyncio.Future()
+        finally:
+            stopped.add("worker")
+
+    async def fake_pricing():
+        pricing_ready.set()
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.add("pricing")
+
+    monkeypatch.setenv("SAMJHAUTA_RUN_JOBS", "1")
+    monkeypatch.setattr(worker, "serve", fake_worker)
+    monkeypatch.setattr(vendor_refresh, "serve", fake_pricing)
+    instance = create_app()
+    async with asyncio.timeout(2):
+        async with instance.router.lifespan_context(instance):
+            await worker_ready.wait()
+            await pricing_ready.wait()
+            assert not worker_woken.is_set()
+            instance.state.wake_worker()
+            await worker_woken.wait()
+    assert stopped == {"worker", "pricing"}
+    assert not hasattr(instance.state, "wake_worker")

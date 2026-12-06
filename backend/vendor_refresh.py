@@ -9,7 +9,7 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 from bs4 import BeautifulSoup
-from pydantic import AwareDatetime, BaseModel, TypeAdapter
+from pydantic import AwareDatetime, BaseModel, TypeAdapter, ValidationError
 
 from backend.agents.schemas import MAX_PAISE
 from backend.contracts import WeddingFunction
@@ -209,6 +209,15 @@ async def main() -> None:
         httpx.AsyncClient(timeout=10, trust_env=False) as source_client,
     ):
         await refresh_prices(database, source_client)
+
+
+async def serve() -> None:
+    while True:
+        try:
+            await main()
+        except (httpx.HTTPError, ValidationError):
+            logger.warning("vendor_refresh_database_failure")
+        await asyncio.sleep(3600)
 
 
 if __name__ == "__main__":

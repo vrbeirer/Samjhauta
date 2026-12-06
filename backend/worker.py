@@ -37,6 +37,7 @@ from backend.vendor_pricing import (
 
 logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 2
+EMBEDDED_POLL_INTERVAL_SECONDS = 30
 STEP_TIMEOUT_SECONDS = 120
 Result = TypeVar("Result")
 
@@ -192,7 +193,7 @@ async def process_available_run(
     return True
 
 
-async def serve() -> None:
+async def serve(wake: asyncio.Event | None = None) -> None:
     async with httpx.AsyncClient(trust_env=False) as models:
         async with asynccontextmanager(supabase_client)() as database:
             while True:
@@ -201,7 +202,16 @@ async def serve() -> None:
                         continue
                 except (httpx.HTTPError, ValidationError):
                     logger.warning("negotiation_worker_database_failure")
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                if wake is None:
+                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                else:
+                    try:
+                        await asyncio.wait_for(
+                            wake.wait(), timeout=EMBEDDED_POLL_INTERVAL_SECONDS
+                        )
+                    except TimeoutError:
+                        pass
+                    wake.clear()
 
 
 if __name__ == "__main__":
