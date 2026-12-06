@@ -62,10 +62,11 @@ function PlanDetails({ plan }: { plan: Plan }) {
   </div>
 }
 
-export function Transcript({ negotiation, token, navigate }: {
+export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   negotiation: Negotiation
   token: string
   navigate: (path: string) => void
+  onUnavailable: () => void
 }) {
   const id = negotiation.id
   const [progress, setProgress] = useState<LiveState>({ ...negotiation, round_number: null })
@@ -91,6 +92,7 @@ export function Transcript({ negotiation, token, navigate }: {
             setConnection("closed")
             setRounds([])
             setOutcome(null)
+            onUnavailable()
             return
           }
           if (!response.ok) throw new Error("The transcript stream is unavailable.")
@@ -127,7 +129,7 @@ export function Transcript({ negotiation, token, navigate }: {
     }
     void connect()
     return () => controller.abort()
-  }, [id, token])
+  }, [id, token, onUnavailable])
 
   async function requestAction(action: "start" | "attempts") {
     setBusy(true)

@@ -75,6 +75,17 @@ The versioned scope and abuse filters check submitted free text and model inputs
 
 The browser carries the invite in `/join#token=…` and keeps it in tab storage during authentication. The API receives the token in the join request body and derives the digest before calling the database. Keep the server invite secret stable for the lifetime of issued links. Revocation and redemption lock the negotiation before changing the invite. Both actions emit metadata-only audit records.
 
+## Export and deletion
+
+Both actions require a verified member and a JSON body with `action`, `negotiation_id` matching the URL, and `confirmed: true`. The browser shows the target and scope before it sends the confirmation.
+
+| Request | Successful result |
+| --- | --- |
+| `POST /api/v1/negotiations/{id}/export` | A private, noncacheable JSON attachment with the caller's own submission, visible rounds, and the terminal outcome when available. Round reactions contain decisions and reasons. |
+| `POST /api/v1/negotiations/{id}/delete` | HTTP 204. Access ends for both sides, unused invites are revoked, and the worker lease is cleared in one transaction. |
+
+Both endpoints return HTTP 404 for unavailable negotiations. Export uses the caller's row-level access and checks live membership again under the negotiation lock before sending the file. Successful actions record the actor's side, authorization, confirmation, and result without copying negotiation content into the audit log. Supabase Cron purges negotiations and their dependent records after 30 days. Linked attempts are independent negotiations.
+
 The event stream sends a `state` snapshot on connection and whenever progress changes. Each committed `round` has its round number as the event ID. The browser reconnects with `Last-Event-ID` to receive later rounds. A terminal `outcome` follows the remaining rounds and closes the stream. The server reads status and rounds together under caller-scoped RLS every two seconds and sends a heartbeat during idle periods. Keep response buffering disabled for the event route.
 
 A fresh attempt starts without confirmed submissions and leaves the previous transcript and outcome available to both members. Each family can review or edit its own previous answers before saving them to the fresh attempt. Its details follow the same privacy transition as any other negotiation.

@@ -238,6 +238,28 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
             assert (await api.get(url, headers=second_headers)).json()[
                 "submissions"
             ] == []
+            export_confirmation = {
+                "action": "export",
+                "negotiation_id": negotiation_id,
+                "confirmed": True,
+            }
+            if not gap:
+                for headers, expected_submission in (
+                    (creator_headers, original),
+                    (second_headers, None),
+                ):
+                    file = (
+                        await api.post(
+                            f"{url}/export", headers=headers, json=export_confirmation
+                        )
+                    ).raise_for_status()
+                    assert file.headers["cache-control"] == "no-store"
+                    assert file.headers["content-disposition"].endswith(
+                        f'"samjhauta-{negotiation_id}.json"'
+                    )
+                    data = file.json()
+                    assert data["submission"] == expected_submission
+                    assert data["rounds"] == [] and data["outcome"] is None
             blocked = {**PAYLOAD, "flexibility_notes": "fixture text " + "da" + "hej"}
             rejected = await peer_api.put(
                 f"{url}/submission",
@@ -250,7 +272,11 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 .raise_for_status()
                 .json()
             )
-            assert [(entry["event_type"], entry["payload"]) for entry in audits] == [
+            assert [
+                (entry["event_type"], entry["payload"])
+                for entry in audits
+                if entry["event_type"] != "negotiation_export"
+            ] == [
                 (
                     "scope_guard",
                     {
@@ -483,6 +509,45 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 .json()
             )
             assert outcome == {"state": final["state"], "outcome": final["outcome"]}
+            if not gap:
+                exported = (
+                    (
+                        await api.post(
+                            f"{url}/export",
+                            headers=second_headers,
+                            json=export_confirmation,
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                assert exported["submission"]["side"] == "dulha"
+                assert exported["outcome"] == outcome["outcome"]
+                assert len(exported["rounds"]) == 2
+                assert set(exported["rounds"][0]["side_reactions"]["dulhan"]) == {
+                    "accepted",
+                    "reason",
+                }
+                export_audits = (
+                    (
+                        await db.get(
+                            "/rest/v1/audit_log",
+                            params={
+                                **row,
+                                "event_type": "eq.negotiation_export",
+                                "order": "created_at.desc",
+                            },
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                assert export_audits[0]["payload"] == {
+                    "actor_side": "dulha",
+                    "authorization": "allowed",
+                    "confirmed": True,
+                    "result": "prepared",
+                }
             stream = (
                 await api.get(f"{url}/events", headers=creator_headers)
             ).raise_for_status()
@@ -548,6 +613,32 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 )
                 assert sum(response.status_code == 429 for response in limited) == 1
                 assert sum(response.is_success for response in limited) == 10
+            if not gap:
+                for action in ("export", "delete"):
+                    assert (
+                        await api.post(
+                            f"{url}/{action}",
+                            headers=outsider_headers,
+                            json={**export_confirmation, "action": action},
+                        )
+                    ).status_code == 404
+                assert (
+                    await api.post(
+                        f"{url}/delete",
+                        headers=second_headers,
+                        json={**export_confirmation, "action": "delete"},
+                    )
+                ).status_code == 204
+                for headers in (creator_headers, second_headers):
+                    assert (await api.get(url, headers=headers)).status_code == 404
+                    assert (
+                        await api.post(
+                            f"{url}/export", headers=headers, json=export_confirmation
+                        )
+                    ).status_code == 404
+                    assert (
+                        await api.get(f"{url}/events", headers=headers)
+                    ).status_code == 404
         finally:
             if successor_id:
                 (

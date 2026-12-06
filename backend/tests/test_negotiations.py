@@ -61,6 +61,101 @@ def api_client(monkeypatch):
     return connect
 
 
+@pytest.mark.parametrize("action", ["export", "delete"])
+async def test_data_action_requires_the_exact_confirmation(api_client, action):
+    def handler(request):
+        assert request.url.path == "/auth/v1/user"
+        return httpx.Response(
+            200,
+            json={
+                "id": USER_ID,
+                "role": "authenticated",
+                "email_confirmed_at": "verified",
+            },
+        )
+
+    confirmation = {
+        "action": action,
+        "negotiation_id": NEGOTIATION_ID,
+        "confirmed": True,
+    }
+    async with api_client(handler) as client:
+        for invalid in (
+            {},
+            {"confirmed": False},
+            {"confirmed": "true"},
+            {"action": "export" if action == "delete" else "delete"},
+            {"negotiation_id": str(uuid4())},
+        ):
+            response = await client.post(
+                f"{URL}/{NEGOTIATION_ID}/{action}",
+                headers=USER_HEADERS,
+                json={**confirmation, **invalid} if invalid else {},
+            )
+            assert response.status_code == 422
+
+
+async def test_export_drops_prepared_data_if_negotiation_is_deleted(api_client):
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path == "/auth/v1/user":
+            return httpx.Response(
+                200,
+                json={
+                    "id": USER_ID,
+                    "role": "authenticated",
+                    "email_confirmed_at": "verified",
+                },
+            )
+        if request.url.path == "/rest/v1/negotiations":
+            assert request.headers["authorization"] == "Bearer test-user"
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "city": "New Delhi",
+                        "state": "CREATED",
+                        "outcome": None,
+                        "negotiation_members": [{"side": "dulhan"}],
+                        "side_submissions": [],
+                        "negotiation_rounds": [],
+                        "run_retryable": False,
+                        "run_budget_exhausted": False,
+                    }
+                ],
+            )
+        assert request.url.path == "/rest/v1/rpc/confirm_negotiation_data_action"
+        assert request.headers["apikey"] == "test-server"
+        assert json.loads(request.content) == {
+            "p_negotiation_id": NEGOTIATION_ID,
+            "p_user_id": USER_ID,
+            "p_action": "export",
+        }
+        return httpx.Response(404)
+
+    async with api_client(handler) as client:
+        result = await client.post(
+            f"{URL}/{NEGOTIATION_ID}/export",
+            headers=USER_HEADERS,
+            json={
+                "action": "export",
+                "negotiation_id": NEGOTIATION_ID,
+                "confirmed": True,
+            },
+        )
+    assert calls == [
+        "/auth/v1/user",
+        "/rest/v1/negotiations",
+        "/rest/v1/rpc/confirm_negotiation_data_action",
+    ]
+    assert result.status_code == 404
+    assert (
+        "New Delhi" not in result.text and "content-disposition" not in result.headers
+    )
+
+
 @pytest.mark.parametrize("method", ["get", "post"])
 @pytest.mark.parametrize(
     "provider_status, user, expected",

@@ -15,6 +15,10 @@ Run `python -m pytest -v supabase/tests/outcome_eval.py` with the same local Sup
 
 For local testing with synthetic data and configured provider keys, `python -m backend.worker` runs the database-backed worker separately from Uvicorn. It reads the existing vendor cache. A second authenticated member and usable price records must exist for the run to proceed. Use the scripted integration tests for verification without provider credentials.
 
+## Negotiation retention
+
+The Day 11 migration schedules `samjhauta-purge-negotiations` with Supabase Cron at minute 17 of every hour. It permanently removes up to 1,000 negotiations per run after 30 full days of soft deletion. Foreign keys remove associated negotiation data. Check the named job and its run history in Supabase Cron after applying the migration to a hosted project.
+
 ## Vendor price refresh
 
 With the local Supabase URL and backend secret key configured, run `python -m backend.vendor_refresh` from the repository root. The Mumbai pilot takes the lowest and highest standard full-day rents from Panjiwadi's published banquet packages. The same rental range applies to the four supported functions. It covers hall rent before GST and excludes catering, décor, deposits, availability, and other charges. [Panjiwadi tariffs](https://www.panjiwadi.com/tariff-packages.html) · [Panjiwadi's supported events](https://www.panjiwadi.com/about-panjiwadi.html) · [Panjiwadi robots.txt](https://www.panjiwadi.com/robots.txt)

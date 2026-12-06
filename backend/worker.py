@@ -165,23 +165,19 @@ async def process_available_run(
                 return True
             history.append(completed)
     except ContentBlocked as error:
-        audit = await database.post(
-            "/rest/v1/audit_log",
-            headers=server_headers(),
-            json=[
-                {
-                    "negotiation_id": str(run.negotiation_id),
-                    "event_type": name,
-                    "payload": {
-                        "boundary": error.boundary,
-                        "filter_version": FILTER_VERSION,
-                    },
-                }
-                for name in error.filters
-            ],
-        )
-        audit.raise_for_status()
-        await checkpoint(database, run, "retry")
+        if await rpc(
+            database,
+            "audit_negotiation_agent_filters",
+            {
+                "p_negotiation_id": str(run.negotiation_id),
+                "p_lease_token": str(run.lease_token),
+                "p_filters": error.filters,
+                "p_version": FILTER_VERSION,
+                "p_boundary": error.boundary,
+            },
+            CheckpointResult,
+        ):
+            await checkpoint(database, run, "retry")
     except ModelBudgetUnavailable:
         logger.warning("negotiation_model_budget_unavailable", extra=log_fields)
     except (

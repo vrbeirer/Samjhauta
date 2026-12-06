@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
 import unicodedata
 from collections.abc import AsyncIterator
@@ -13,7 +14,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from backend.agents.schemas import GapReport, NegotiationRound, Plan
 from backend.contracts import Side
@@ -39,6 +40,11 @@ State = Literal[
     "FLAGGED_GAP",
 ]
 NEGOTIATION_FIELDS = "id,city,state,previous_attempt_id,outcome,created_at,updated_at"
+LIVE_FIELDS = (
+    "state,outcome,run_retryable,run_budget_exhausted,"
+    "negotiation_rounds(round_number,proposal,side_reactions,mediator_note)"
+)
+logger = logging.getLogger(__name__)
 
 
 class CreateNegotiation(BaseModel):
@@ -109,6 +115,16 @@ class ConfirmRevocation(BaseModel):
     confirmed: Literal[True]
 
 
+DataAction = Literal["export", "delete"]
+
+
+class ConfirmDataAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    negotiation_id: UUID
+    action: DataAction
+    confirmed: StrictBool
+
+
 class NegotiationSummary(BaseModel):
     id: UUID
     city: str
@@ -172,6 +188,15 @@ class LiveSnapshot(BaseModel):
         if self.state == "FLAGGED_GAP":
             return FlaggedOutcome(outcome=GapReport.model_validate(self.outcome))
         return None
+
+
+class NegotiationExport(BaseModel):
+    negotiation_id: UUID
+    city: str
+    state: State
+    submission: SideSubmission | None
+    rounds: list[NegotiationRound]
+    outcome: Plan | GapReport | None
 
 
 STREAM_INTERVAL_SECONDS = 2
@@ -577,16 +602,16 @@ async def create_fresh_attempt(
     return FreshAttempt(negotiation_id=attempt.negotiation_id)
 
 
-async def live_snapshot(
-    client: httpx.AsyncClient, negotiation_id: UUID, access_token: str
-) -> LiveSnapshot:
+async def read_snapshot_row(
+    client: httpx.AsyncClient, negotiation_id: UUID, access_token: str, fields: str
+) -> dict:
     try:
         result = await client.get(
             "/rest/v1/negotiations",
             headers=user_headers(access_token),
             params={
                 "id": f"eq.{negotiation_id}",
-                "select": "state,outcome,run_retryable,run_budget_exhausted,negotiation_rounds(round_number,proposal,side_reactions,mediator_note)",
+                "select": fields,
                 "negotiation_rounds.order": "round_number",
             },
         )
@@ -596,16 +621,123 @@ async def live_snapshot(
         rows = result.json()
         if rows == []:
             raise HTTPException(404, "Negotiation unavailable.")
-        snapshot = LiveSnapshot.model_validate(rows[0])
-        # Validate the terminal result before any headers or events reach the browser.
-        snapshot.terminal()
-        return snapshot
+        return rows[0]
     except httpx.RequestError as error:
         raise HTTPException(503, "Negotiation service is unavailable.") from error
-    except (httpx.HTTPStatusError, ValueError, IndexError, TypeError) as error:
+    except (httpx.HTTPStatusError, ValueError, IndexError, KeyError, TypeError) as error:
         raise HTTPException(
             502, "Unable to read the negotiation transcript."
         ) from error
+
+
+async def live_snapshot(
+    client: httpx.AsyncClient, negotiation_id: UUID, access_token: str
+) -> LiveSnapshot:
+    row = await read_snapshot_row(client, negotiation_id, access_token, LIVE_FIELDS)
+    try:
+        snapshot = LiveSnapshot.model_validate(row)
+        # Validate the terminal result before any headers or events reach the browser.
+        snapshot.terminal()
+    except ValidationError as error:
+        raise HTTPException(
+            502, "Unable to read the negotiation transcript."
+        ) from error
+    return snapshot
+
+
+def require_action_target(
+    negotiation_id: UUID, action: DataAction, confirmation: ConfirmDataAction
+) -> None:
+    if (
+        not confirmation.confirmed
+        or confirmation.negotiation_id != negotiation_id
+        or confirmation.action != action
+    ):
+        raise HTTPException(422, "Confirm the action for this negotiation.")
+
+
+async def record_data_action(
+    client: httpx.AsyncClient, negotiation_id: UUID, user_id: UUID, action: DataAction
+) -> None:
+    await negotiation_write(
+        client,
+        "confirm_negotiation_data_action",
+        {
+            "p_negotiation_id": str(negotiation_id),
+            "p_user_id": str(user_id),
+            "p_action": action,
+        },
+    )
+
+
+@router.post("/{negotiation_id}/export")
+async def export_negotiation(
+    negotiation_id: UUID,
+    confirmation: ConfirmDataAction,
+    access_token: AccessToken,
+    user: VerifiedUser,
+    client: Client,
+) -> Response:
+    require_action_target(negotiation_id, "export", confirmation)
+    try:
+        row = await read_snapshot_row(
+            client,
+            negotiation_id,
+            access_token,
+            f"{LIVE_FIELDS},city,negotiation_members(side),side_submissions(*)",
+        )
+        side = row["negotiation_members"][0]["side"]
+        own_submission = next(
+            (item for item in row["side_submissions"] if item["side"] == side), None
+        )
+        snapshot = LiveSnapshot.model_validate(row)
+        terminal = snapshot.terminal()
+        document = NegotiationExport(
+            negotiation_id=negotiation_id,
+            city=row["city"],
+            state=snapshot.state,
+            submission=own_submission,
+            rounds=snapshot.negotiation_rounds,
+            outcome=terminal.outcome if terminal else None,
+        ).model_dump_json(
+            indent=2,
+            exclude={
+                "rounds": {"__all__": {"side_reactions": {"__all__": {"position"}}}}
+            },
+        )
+        # Recheck membership under the same row lock as deletion before releasing the file.
+        await record_data_action(client, negotiation_id, user.id, "export")
+    except HTTPException as error:
+        if error.status_code == 404:
+            logger.info("negotiation_data_action_denied", extra={"action": "export"})
+        raise
+    except (ValueError, IndexError, KeyError, TypeError) as error:
+        raise HTTPException(502, "Unable to prepare the negotiation export.") from error
+    return Response(
+        document,
+        media_type="application/json",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="samjhauta-{negotiation_id}.json"',
+        },
+    )
+
+
+@router.post("/{negotiation_id}/delete", status_code=204)
+async def delete_negotiation(
+    negotiation_id: UUID,
+    confirmation: ConfirmDataAction,
+    user: VerifiedUser,
+    client: Client,
+) -> Response:
+    require_action_target(negotiation_id, "delete", confirmation)
+    try:
+        await record_data_action(client, negotiation_id, user.id, "delete")
+    except HTTPException as error:
+        if error.status_code == 404:
+            logger.info("negotiation_data_action_denied", extra={"action": "delete"})
+        raise
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/{negotiation_id}/outcome")

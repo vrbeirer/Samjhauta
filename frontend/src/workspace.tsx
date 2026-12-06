@@ -185,6 +185,86 @@ function Invitation({ token, id, refreshVersion }: { token: string; id: string; 
   </aside>
 }
 
+function NegotiationDataActions({ negotiation, token, onDeleted, onUnavailable }: {
+  negotiation: Negotiation
+  token: string
+  onDeleted: () => void
+  onUnavailable: () => void
+}) {
+  const [action, setAction] = useState<"export" | "delete" | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const confirmation = useRef<HTMLButtonElement>(null)
+  const id = negotiation.id
+
+  useEffect(() => {
+    if (action) confirmation.current?.focus()
+    else trigger.current?.focus()
+  }, [action])
+
+  async function confirm() {
+    if (!action || busy) return
+    setBusy(true)
+    setError("")
+    try {
+      const data = await api<unknown>(token, `/negotiations/${id}/${action}`, {
+        method: "POST",
+        body: JSON.stringify({ action, negotiation_id: id, confirmed: true }),
+      })
+      if (action === "delete") {
+        onDeleted()
+        return
+      }
+      const download = document.createElement("a")
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }))
+      download.href = url
+      download.download = `samjhauta-${id}.json`
+      document.body.append(download)
+      download.click()
+      download.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setAction(null)
+    } catch (error) {
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) onUnavailable()
+      setError(message(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section className="card stack negotiation-data" aria-labelledby="negotiation-data-title">
+    <h2 id="negotiation-data-title">Negotiation data</h2>
+    <div className="button-row">
+      <Button type="button" variant="outline" disabled={busy} onClick={event => {
+        trigger.current = event.currentTarget
+        setError("")
+        setAction("export")
+      }}>Export data</Button>
+      <Button type="button" variant="outline" className="delete-action" disabled={busy} onClick={event => {
+        trigger.current = event.currentTarget
+        setError("")
+        setAction("delete")
+      }}>Delete negotiation</Button>
+    </div>
+    {action && <div className="stack" role="group" aria-labelledby="confirm-data-action-title">
+      <h3 id="confirm-data-action-title">{action === "export" ? "Download negotiation data" : "Delete this negotiation for both families"}</h3>
+      <p><strong>{negotiation.city}</strong> · <span className="muted">{stateName[negotiation.state]}</span></p>
+      <p className="muted">{action === "export"
+        ? "Your JSON file includes your submission, plus any shared rounds and outcome available for this negotiation."
+        : "Both families will lose access immediately. The invite will stop working and the data will be permanently removed after 30 days."}</p>
+      <ErrorMessage error={error} />
+      <div className="button-row">
+        <Button ref={confirmation} type="button" variant="outline" disabled={busy} onClick={() => setAction(null)}>Cancel</Button>
+        <Button type="button" variant={action === "delete" ? "outline" : "default"} className={action === "delete" ? "delete-action" : undefined}
+          disabled={busy} onClick={() => void confirm()}>
+          {action === "export" ? (busy ? "Preparing file…" : "Download JSON") : (busy ? "Deleting…" : "Confirm deletion")}
+        </Button>
+      </div>
+    </div>}
+  </section>
+}
+
 export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
   id: string; sharedRoute: boolean; token: string; userId: string; navigate: (path: string, replace?: boolean) => void
 }) {
@@ -281,7 +361,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
             </aside>}
         </div> :
         <div className="shared-workspace">
-          <Transcript negotiation={negotiation} token={token} navigate={navigate} />
+          <Transcript negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} />
           <section className="family-comparison" id="family-submissions" aria-labelledby="family-submissions-title">
             <header>
               <h2 id="family-submissions-title">What each family submitted</h2>
@@ -293,6 +373,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
             })}</div>
           </section>
         </div>}
+      <NegotiationDataActions negotiation={negotiation} token={token} onDeleted={() => navigate("/app", true)} onUnavailable={load} />
     </>}
   </>
 }

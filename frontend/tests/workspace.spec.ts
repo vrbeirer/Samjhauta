@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
+import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
@@ -218,6 +219,28 @@ test("two verified families submit privately, watch a live negotiation, and star
     await owner.getByRole("button", { name: "Sign in", exact: true }).click()
     await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
     await expect(owner.getByRole("link", { name: /Mumbai/ })).toHaveCount(2)
+
+    await guest.goto(`/negotiations/${negotiationId}/shared`)
+    await guest.getByRole("button", { name: "Export data" }).click()
+    const fileReady = guest.waitForEvent("download")
+    await guest.getByRole("button", { name: "Download JSON" }).click()
+    const file = await fileReady
+    expect(file.suggestedFilename()).toBe(`samjhauta-${negotiationId}.json`)
+    const exported = JSON.parse(await readFile(await file.path(), "utf8"))
+    expect(exported.submission.side).toBe("dulha")
+    expect(exported.rounds).toHaveLength(5)
+    expect(exported.outcome.conflicting_constraints).toEqual(["guest_count"])
+    expect(exported.rounds[0].side_reactions.dulhan).not.toHaveProperty("position")
+
+    await guest.getByRole("button", { name: "Delete negotiation" }).click()
+    await guest.getByRole("button", { name: "Cancel", exact: true }).click()
+    await expect(guest.getByRole("heading", { name: "Your shared negotiation" })).toBeVisible()
+    await guest.getByRole("button", { name: "Delete negotiation" }).click()
+    await guest.getByRole("button", { name: "Confirm deletion" }).click()
+    await expect(guest.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
+    await expect(guest.getByRole("link", { name: /Mumbai/ })).toHaveCount(1)
+    await owner.goto(`/negotiations/${negotiationId}/shared`)
+    await expect(owner.getByRole("alert")).toContainText("Negotiation unavailable.")
   } finally {
     await processing?.catch(() => {})
     await Promise.all([ownerContext.close(), guestContext.close()])

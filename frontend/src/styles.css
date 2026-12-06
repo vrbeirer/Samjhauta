@@ -74,6 +74,8 @@ svg { flex: none; }
 .button-primary:not(:disabled):hover { background: var(--primary-hover); }
 .button-outline { background: var(--card); border-color: var(--control-border); }
 .button-outline:not(:disabled):hover, .button-ghost:not(:disabled):hover { background: var(--surface); }
+.button.delete-action { color: var(--error); }
+.negotiation-data { margin-top: 24px; }
 .button:not(:disabled):active { transform: translateY(1px); }
 
 label { display: grid; gap: 4px; font-size: .875rem; font-weight: 500; line-height: 1.25rem; min-width: 0; }
