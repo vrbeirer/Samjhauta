@@ -708,7 +708,11 @@ async def test_invites_are_private_single_use_expiring_and_revocable(
                         await api.post(
                             base,
                             headers=headers_for_submission(owner),
-                            json={"city": city, "side": creator_side},
+                            json={
+                                "city": city,
+                                "side": creator_side,
+                                "host_name": "Asha Rao",
+                            },
                         )
                     )
                     .raise_for_status()
@@ -717,6 +721,12 @@ async def test_invites_are_private_single_use_expiring_and_revocable(
                 targets.append(result["negotiation"]["id"])
                 invites.append({"token": result["invite_token"]})
             first, revoked, expired = targets
+            preview = await api.post("/api/v1/invites/preview", json=invites[0])
+            assert preview.raise_for_status().json() == {
+                "host_name": "Asha Rao",
+                "side": guest_side,
+            }
+            assert preview.headers["cache-control"] == "no-store"
             assert (await api.post(redeem, json=invites[0])).status_code == 401
             assert (
                 await api.post(redeem, json=invites[0], headers=owner)
@@ -759,6 +769,10 @@ async def test_invites_are_private_single_use_expiring_and_revocable(
             guest_detail = (await api.get(f"{base}/{first}", headers=winner)).json()
             assert guest_detail["submissions"] == []
             assert guest_detail["side"] == guest_side
+            assert guest_detail["host_name"] == "Asha Rao"
+            assert (
+                await api.post("/api/v1/invites/preview", json=invites[0])
+            ).status_code == 404
             assert (await api.get(f"{base}/{first}", headers=owner)).json()[
                 "side"
             ] == creator_side

@@ -6,6 +6,8 @@ import httpx
 import pytest
 
 from backend.main import app
+from backend.negotiations import published_venue_reference
+from backend.submissions import SideSubmission
 from backend.supabase import supabase_client
 
 pytestmark = pytest.mark.anyio
@@ -24,6 +26,29 @@ NEGOTIATION = {
     "created_at": "2026-11-28T00:00:00Z",
     "updated_at": "2026-11-28T00:00:00Z",
 }
+
+
+async def test_invite_preview_only_returns_name_and_invited_side(api_client):
+    token = "a" * 64
+
+    def handler(request):
+        assert request.url.path == "/rest/v1/rpc/preview_negotiation_invite"
+        assert json.loads(request.content) == {
+            "p_digest": hashlib.sha256(token.encode()).hexdigest()
+        }
+        return httpx.Response(
+            200, json={"host_name": "Asha Rao", "side": "dulhan", "internal": "discard"}
+        )
+
+    async with api_client(handler) as client:
+        result = await client.post("/api/v1/invites/preview", json={"token": token})
+    assert result.raise_for_status().json() == {
+        "host_name": "Asha Rao",
+        "side": "dulhan",
+    }
+    assert result.headers["cache-control"] == "no-store"
+
+
 SUBMISSION = {
     "budget_paise": 150_000,
     "functions": ["wedding"],
@@ -33,6 +58,21 @@ SUBMISSION = {
     "venue_preference": "Hall",
     "flexibility_notes": None,
 }
+
+
+def test_radisson_plate_prices_are_a_separate_venue_reference():
+    submission = SideSubmission(
+        **{**SUBMISSION, "venue_preference": "Radisson Blu, Marathalli"},
+        side="dulha",
+        submitted_at="2026-12-07T00:00:00Z",
+    )
+    reference = published_venue_reference("Bengaluru", [submission])
+    assert reference is not None
+    assert (reference.vegetarian_paise, reference.non_vegetarian_paise) == (
+        265_000,
+        275_000,
+    )
+    assert published_venue_reference("Mumbai", [submission]) is None
 
 
 @pytest.fixture
@@ -230,7 +270,7 @@ async def test_create_stores_city_as_data_and_replays_same_token(
                     "app_metadata": {"provider": provider},
                 },
             )
-        assert request.url.path == "/rest/v1/rpc/create_negotiation"
+        assert request.url.path == "/rest/v1/rpc/create_named_negotiation"
         assert request.headers["apikey"] == "test-server"
         assert "authorization" not in request.headers
         arguments = json.loads(request.content)

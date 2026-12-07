@@ -55,7 +55,8 @@ All `/api/v1` routes use the signed-in user's Supabase access token as a bearer 
 
 | Method and path | Behavior |
 | --- | --- |
-| `POST /api/v1/negotiations` | Accept `city` and `side`. Create the negotiation, creator membership, and invite atomically. Return `201` with the negotiation and invite token. |
+| `POST /api/v1/negotiations` | Accept `city`, `side`, and an optional `host_name` for older clients. The web form requires the host name. Create the negotiation, creator membership, and invite atomically. Return `201` with the negotiation and invite token. |
+| `POST /api/v1/invites/preview` | Accept `token`. For a live, unused invitation, return only the host display name and the side assigned to the recipient. The caller can preview before signing in. |
 | `POST /api/v1/invites/redeem` | Accept `token`, join the vacant side, and return `200` with the negotiation ID and assigned side. The successful caller can safely retry. |
 | `GET /api/v1/negotiations` | List member-visible negotiations with side and state. Accept a UUID `cursor` and a `limit` from 1 to 50. Return `items` and `next_cursor`. |
 | `GET /api/v1/negotiations/{id}/invite` | Return the creator's invite status and expiry. Include the token only while the invite is active. |

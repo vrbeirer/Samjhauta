@@ -13,7 +13,14 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    TypeAdapter,
+    ValidationError,
+)
 
 from backend.agents.schemas import GapReport, NegotiationRound, Plan
 from backend.contracts import Side
@@ -52,11 +59,13 @@ class CreateNegotiation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     city: str = Field(max_length=120)
     side: Side
+    host_name: str | None = Field(default=None, max_length=80)
 
 
 class Negotiation(BaseModel):
     id: UUID
     city: str
+    host_name: str | None = None
     state: State
     previous_attempt_id: UUID | None
     outcome: dict | None
@@ -78,12 +87,40 @@ class CreatedNegotiation(BaseModel):
     invite_expires_at: datetime | None
 
 
+class VenueReference(BaseModel):
+    name: str
+    source: str
+    vegetarian_paise: int
+    non_vegetarian_paise: int
+
+
+def published_venue_reference(
+    city: str, submissions: list[SideSubmission]
+) -> VenueReference | None:
+    if city.casefold() not in {"bengaluru", "bangalore"}:
+        return None
+    for submission in submissions:
+        venue = submission.venue_preference.casefold()
+        if "radisson blu" in venue and any(
+            area in venue for area in ("marathalli", "marathahalli", "outer ring road")
+        ):
+            # The listing is a catering reference and cannot be used as a function quote.
+            return VenueReference(
+                name="Radisson Blu Bengaluru Outer Ring Road",
+                source="https://www.wedmegood.com/wedding-venues/Radisson-Blu-Outer-Ring-Road-21541",
+                vegetarian_paise=265_000,
+                non_vegetarian_paise=275_000,
+            )
+    return None
+
+
 class NegotiationDetail(Negotiation):
     side: Side
     created_by: UUID | None = None
     submissions: list[SideSubmission]
     run_retryable: bool = False
     run_budget_exhausted: bool = False
+    venue_reference: VenueReference | None = None
 
 
 class StartedNegotiation(BaseModel):
@@ -99,6 +136,14 @@ class InviteToken(BaseModel):
 class InviteMembership(BaseModel):
     negotiation_id: UUID
     side: Side
+
+
+class InvitePreview(BaseModel):
+    host_name: str | None
+    side: Side
+
+
+InvitePreviewResult = TypeAdapter(InvitePreview | None)
 
 
 class CreatorInvite(BaseModel):
@@ -131,6 +176,7 @@ class NegotiationSummary(BaseModel):
     city: str
     state: State
     side: Side
+    host_name: str | None = None
 
 
 class NegotiationPage(BaseModel):
@@ -355,7 +401,24 @@ async def create_negotiation(
     response: Response,
 ) -> CreatedNegotiation:
     city = " ".join(unicodedata.normalize("NFKC", body.city).split())
-    if hits := blocked_filters(city):
+    host_name = None
+    if body.host_name is not None:
+        host_name = " ".join(unicodedata.normalize("NFKC", body.host_name).split())
+        if (
+            not 1 <= len(host_name) <= 80
+            or not any(char.isalpha() for char in host_name)
+            or any(
+                unicodedata.category(char)[0] not in "LM" and char not in " .'-’"
+                for char in host_name
+            )
+        ):
+            raise HTTPException(422, "Enter a valid name for your invitation.")
+    blocked_field = "city"
+    hits = blocked_filters(city)
+    if not hits and host_name:
+        blocked_field = "host_name"
+        hits = blocked_filters(host_name)
+    if hits:
         try:
             logged = await client.post(
                 "/rest/v1/audit_log",
@@ -365,7 +428,7 @@ async def create_negotiation(
                         "event_type": name,
                         "payload": {
                             "boundary": "input",
-                            "field": "city",
+                            "field": blocked_field,
                             "filter_version": FILTER_VERSION,
                         },
                     }
@@ -376,8 +439,13 @@ async def create_negotiation(
         except httpx.HTTPError as error:
             raise HTTPException(503, "Negotiation service is unavailable.") from error
         for name in hits:
-            trace_filter(name, "input", field="city")
-        raise HTTPException(422, "Please rephrase the city name.")
+            trace_filter(name, "input", field=blocked_field)
+        raise HTTPException(
+            422,
+            "Please rephrase the city name."
+            if blocked_field == "city"
+            else "Enter a name suitable for your invitation.",
+        )
     if (
         not 1 <= len(city) <= 120
         or not any(character.isalpha() for character in city)
@@ -399,7 +467,7 @@ async def create_negotiation(
     token = invite_token(user.id, idempotency_key)
     try:
         result = await client.post(
-            "/rest/v1/rpc/create_negotiation",
+            "/rest/v1/rpc/create_named_negotiation",
             headers=server_headers(),
             json={
                 "p_user_id": str(user.id),
@@ -408,6 +476,7 @@ async def create_negotiation(
                 "p_key": str(idempotency_key),
                 "p_invite_digest": hashlib.sha256(token.encode()).hexdigest(),
                 "p_invite_ttl_seconds": ttl_seconds,
+                "p_host_name": host_name,
             },
         )
     except httpx.RequestError as error:
@@ -433,6 +502,27 @@ async def create_negotiation(
         invite_token=token if created.invite_expires_at else None,
         invite_expires_at=created.invite_expires_at,
     )
+
+
+@invites_router.post("/preview")
+async def preview_invite(
+    body: InviteToken, client: Client, response: Response
+) -> InvitePreview:
+    result = await negotiation_write(
+        client,
+        "preview_negotiation_invite",
+        {
+            "p_digest": hashlib.sha256(body.token.encode()).hexdigest(),
+        },
+    )
+    try:
+        preview = InvitePreviewResult.validate_json(result.content)
+    except ValidationError as error:
+        raise HTTPException(502, "Invitation details are unavailable.") from error
+    if preview is None:
+        raise HTTPException(404, "This invite is unavailable.")
+    response.headers["Cache-Control"] = "no-store"
+    return preview
 
 
 @invites_router.post("/redeem")
@@ -510,7 +600,7 @@ async def list_negotiations(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> NegotiationPage:
     params = {
-        "select": "id,city,state,negotiation_members(side)",
+        "select": "id,city,state,host_name,negotiation_members(side)",
         "order": "id",
         "limit": str(limit + 1),
     }
@@ -556,7 +646,7 @@ async def get_negotiation(
             headers=user_headers(access_token),
             params={
                 "id": f"eq.{negotiation_id}",
-                "select": f"{NEGOTIATION_FIELDS},created_by,run_retryable,run_budget_exhausted,negotiation_members(side),side_submissions(*)",
+                "select": f"{NEGOTIATION_FIELDS},created_by,host_name,run_retryable,run_budget_exhausted,negotiation_members(side),side_submissions(*)",
             },
         )
     except httpx.RequestError as error:
@@ -579,6 +669,10 @@ async def get_negotiation(
                 "submissions": row["side_submissions"],
             }
         )
+        if detail.state != "CREATED":
+            detail.venue_reference = published_venue_reference(
+                detail.city, detail.submissions
+            )
     except (ValueError, TypeError, IndexError, KeyError) as error:
         raise HTTPException(
             502, "Negotiation service returned an invalid response."
@@ -697,7 +791,7 @@ async def export_negotiation(
             client,
             negotiation_id,
             access_token,
-            f"{LIVE_FIELDS},city,negotiation_members(side),side_submissions(*)",
+            f"{LIVE_FIELDS},city,host_name,negotiation_members(side),side_submissions(*)",
         )
         side = row["negotiation_members"][0]["side"]
         own_submission = next(
@@ -722,6 +816,7 @@ async def export_negotiation(
                 document.submission,
                 document.rounds,
                 document.outcome,
+                row.get("host_name"),
             )
             if extension == "pdf"
             else document.model_dump_json(

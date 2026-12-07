@@ -1,7 +1,7 @@
 import { LogOut, Moon, Sun } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
-import { authClient, sideName, type Side } from "./api"
+import { apiUrl, authClient, sideName, type InvitePreview, type Side } from "./api"
 import { AuthSuccess, AuthView, resetKey } from "./auth"
 import { Brand } from "./brand"
 import { Button, ErrorMessage } from "./ui"
@@ -27,6 +27,7 @@ export default function App() {
   const [path, setPath] = useState(location.pathname)
   const [theme, setTheme] = useState(initialTheme)
   const [inviteToken, setInviteToken] = useState(sessionStorage.getItem(inviteKey))
+  const [invitation, setInvitation] = useState<InvitePreview | null>(null)
   const [reset, setReset] = useState(Boolean(sessionStorage.getItem(resetKey)))
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [authProblem, setAuthProblem] = useState("")
@@ -44,6 +45,21 @@ export default function App() {
   }, [])
 
   const client = authClient
+  useEffect(() => {
+    setInvitation(null)
+    if (!inviteToken) return
+    const controller = new AbortController()
+    void fetch(apiUrl("/invites/preview"), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: inviteToken }), cache: "no-store", signal: controller.signal,
+    }).then(async response => {
+      if (response.ok) {
+        const details: InvitePreview = await response.json()
+        if (!controller.signal.aborted) setInvitation(details)
+      }
+    }).catch(() => { /* The invite can still be redeemed if preview is unavailable. */ })
+    return () => controller.abort()
+  }, [inviteToken])
   useEffect(() => {
     const pop = () => setPath(location.pathname)
     window.addEventListener("popstate", pop)
@@ -134,12 +150,12 @@ export default function App() {
         <h1>Samjhauta is unavailable</h1><p className="muted">The sign in service needs to be configured.</p>
       </section> : session === undefined ?
         <div className="skeleton" role="status" aria-label="Loading your workspace" /> :
-        !session || reset ? <AuthView client={client} invited={join} session={session} onReset={setRecovery} onSignedIn={() => setSignedIn(true)} callbackError={authProblem} startWithSignup={path === "/signup"} /> :
+        !session || reset ? <AuthView client={client} invited={join} invitation={invitation} session={session} onReset={setRecovery} onSignedIn={() => setSignedIn(true)} callbackError={authProblem} startWithSignup={path === "/signup"} /> :
           <div key={session.user.id}>
             <ErrorMessage error={authProblem} />
             {(signedIn || joinedSide) && <div className="auth-toast"><AuthSuccess>{joinedSide ? `You joined ${sideName[joinedSide]}.` : "Signed in successfully."}</AuthSuccess></div>}
             <Suspense fallback={<div className="skeleton" role="status" aria-label="Loading your workspace" />}>
-              {join ? <JoinView inviteToken={inviteToken} token={session.access_token} email={session.user.email} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
+              {join ? <JoinView inviteToken={inviteToken} invitation={invitation} token={session.access_token} email={session.user.email} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
               detail ? <NegotiationView key={detail[1]} id={detail[1]} sharedRoute={Boolean(detail[2])} token={session.access_token} userId={session.user.id} navigate={navigate} /> :
                 ["/app", "/signin", "/signup", "/auth/callback"].includes(path) ? <Dashboard token={session.access_token} navigate={navigate} /> :
                   <section className="card stack"><h1>Page unavailable</h1><Button asChild><a href="/app">Your negotiations</a></Button></section>}

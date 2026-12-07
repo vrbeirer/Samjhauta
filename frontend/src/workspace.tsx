@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Check, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { ApiError, api, apiResponse, message, sideName, stateName, type Invite, type Negotiation, type Side, type Submission, type Summary } from "./api"
+import { ApiError, api, apiResponse, message, sideName, stateName, type Invite, type InvitePreview, type Negotiation, type Side, type Submission, type Summary } from "./api"
 import { SubmissionForm, SubmissionSummary } from "./submission"
 import { Transcript } from "./transcript"
 import { Button, ErrorMessage, Input } from "./ui"
@@ -12,6 +12,7 @@ export function Dashboard({ token, navigate }: { token: string; navigate: (path:
   const [error, setError] = useState("")
   const [createError, setCreateError] = useState("")
   const [creating, setCreating] = useState(false)
+  const [side, setSide] = useState<Side | "">("")
   const pending = useRef<{ body: string; key: string } | null>(null)
 
   const load = useCallback(async (cursor: string | null, signal?: AbortSignal) => {
@@ -42,7 +43,9 @@ export function Dashboard({ token, navigate }: { token: string; navigate: (path:
     const fields = new FormData(event.currentTarget)
     const city = String(fields.get("city")).trim()
     if (!city) return setCreateError("Enter the city you agreed on.")
-    const body = JSON.stringify({ city, side: fields.get("side") as Side })
+    const hostName = String(fields.get("host_name")).trim()
+    if (!hostName || !side) return setCreateError("Enter your name and choose your family’s side.")
+    const body = JSON.stringify({ city, side, host_name: hostName })
     if (pending.current?.body !== body) pending.current = { body, key: crypto.randomUUID() }
     setCreating(true)
     try {
@@ -81,7 +84,8 @@ export function Dashboard({ token, navigate }: { token: string; navigate: (path:
                 navigate(`/negotiations/${item.id}`)
               }
             }}>
-              <div><strong>{item.city}</strong><span>{sideName[item.side]} · {stateName[item.state]}</span></div>
+              <div><strong>{item.city}</strong><span>{sideName[item.side]} · {stateName[item.state]}</span>
+                {item.host_name && <span>Invitation from {item.host_name}</span>}</div>
               <ArrowRight size={18} aria-hidden="true" />
             </a>
           </li>)}
@@ -90,14 +94,16 @@ export function Dashboard({ token, navigate }: { token: string; navigate: (path:
       </section>
       <form className="card stack" onSubmit={create}>
         <div className="section-heading"><Plus size={21} aria-hidden="true" /><h2>New negotiation</h2></div>
+        <label>Your name<Input name="host_name" autoComplete="name" required maxLength={80} /></label>
         <label>Wedding city<Input name="city" required maxLength={120} placeholder="For example, Mumbai" /></label>
         <label>Your side
-          <select className="control" name="side" required defaultValue="">
+          <select className="control" name="side" required value={side} onChange={event => setSide(event.target.value === "dulha" || event.target.value === "dulhan" ? event.target.value : "")}>
             <option value="" disabled>Choose your side</option>
             <option value="dulhan">{sideName.dulhan}</option>
             <option value="dulha">{sideName.dulha}</option>
           </select>
         </label>
+        {side && <p className="notice" aria-live="polite">You’ll join <strong>{sideName[side]}</strong>. Your link invites <strong>{sideName[side === "dulha" ? "dulhan" : "dulha"]}</strong>.</p>}
         <ErrorMessage error={createError} />
         <Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create negotiation"} <ArrowRight size={16} aria-hidden="true" /></Button>
       </form>
@@ -346,6 +352,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
         <div>
           <p className="eyebrow"><MapPin size={15} aria-hidden="true" /> {negotiation.city}</p>
           <h1 ref={heading} tabIndex={-1}>{shared ? "Your shared negotiation" : sideName[negotiation.side]}</h1>
+          {negotiation.host_name && <p className="muted">Invitation from <strong>{negotiation.host_name}</strong></p>}
           {!shared && <p className="muted">{submitted
             ? "Waiting for the other family. You can edit your answers until they submit."
             : "Set your family’s budget, guest range, and wedding preferences."}</p>}
@@ -382,8 +389,9 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
   </>
 }
 
-export function JoinView({ inviteToken, token, email, onJoined, onDismiss }: {
+export function JoinView({ inviteToken, invitation, token, email, onJoined, onDismiss }: {
   inviteToken: string | null; token: string; email?: string
+  invitation: InvitePreview | null
   onJoined: (id: string, side: Side) => void; onDismiss: () => void
 }) {
   const [busy, setBusy] = useState(false)
@@ -391,7 +399,8 @@ export function JoinView({ inviteToken, token, email, onJoined, onDismiss }: {
   return <section className="card stack join-card">
     <p className="eyebrow"><Link2 size={16} aria-hidden="true" /> Wedding invitation</p>
     <h1>Join the negotiation</h1>
-    {inviteToken ? <p className="muted">Accept this invitation as <strong>{email}</strong> to enter your side’s wedding details.</p>
+    {invitation?.host_name && <p><strong>{invitation.host_name}</strong> invited you to Samjhauta.</p>}
+    {inviteToken ? <p className="muted">You’re signed in as <strong>{email}</strong>. {invitation ? <>This invitation is for <strong>{sideName[invitation.side]}</strong>.</> : "Accept the invitation to join your family’s side."}</p>
       : <p className="muted">Open the complete invitation link sent by the other family.</p>}
     <ErrorMessage error={error} />
     <div className="button-row">

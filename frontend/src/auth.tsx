@@ -1,6 +1,7 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js"
 import { ArrowLeft, ArrowRight, Check, LockKeyhole } from "lucide-react"
 import { useState, type FormEvent } from "react"
+import { sideName, type InvitePreview } from "./api"
 import { Button, ErrorMessage, Input } from "./ui"
 
 type Mode = "signin" | "signup" | "verify" | "recover" | "recover-code" | "reset"
@@ -44,9 +45,10 @@ export function AuthSuccess({ children }: { children: string }) {
   return <p role="status" className="auth-success"><span><Check size={16} aria-hidden="true" /></span>{children}</p>
 }
 
-export function AuthView({ client, invited, session, onReset, onSignedIn, callbackError, startWithSignup }: {
+export function AuthView({ client, invited, invitation, session, onReset, onSignedIn, callbackError, startWithSignup }: {
   client: SupabaseClient
   invited: boolean
+  invitation: InvitePreview | null
   session: Session | null
   onReset: (active: boolean) => void
   onSignedIn: () => void
@@ -107,8 +109,8 @@ export function AuthView({ client, invited, session, onReset, onSignedIn, callba
         changeMode("recover-code")
         setNotice("If this email has an account, a reset code is on its way.")
       } else if (needsCode) {
-        if (!/^[0-9]{6}$/.test(code)) {
-          setError("Enter the full six-digit code from your latest email.")
+        if (!/^[0-9]{6,10}$/.test(code)) {
+          setError("Enter the full numeric code from your latest email.")
           return
         }
         const recovering = mode === "recover-code"
@@ -190,10 +192,13 @@ export function AuthView({ client, invited, session, onReset, onSignedIn, callba
       </section>
       <section className="auth-panel">
         <div className="stack">
-          {invited && <p className="eyebrow">Wedding invitation</p>}
+          {invited && <div className="notice">
+            <p>{invitation?.host_name ? <><strong>{invitation.host_name}</strong> invited you to Samjhauta.</> : "You’re invited to Samjhauta."}</p>
+            {invitation && <p className="caption">Your role: {sideName[invitation.side]}</p>}
+          </div>}
           <h1>{titles[mode]}</h1>
           <p className="muted">
-            {needsCode ? <>Enter the six-digit code sent to <strong>{email}</strong>.</>
+            {needsCode ? <>Enter the full code sent to <strong>{email}</strong>.</>
               : mode === "reset" ? <>Update the password for <strong>{session?.user.email}</strong>.</>
               : mode === "recover" ? "Enter your account email to receive a reset code."
               : invited ? "Sign in or create an account to accept your invitation."
@@ -217,7 +222,7 @@ export function AuthView({ client, invited, session, onReset, onSignedIn, callba
             {mode !== "signin" && <small id="password-hint">At least eight characters.</small>}
           </div>}
           {needsCode && <label>Verification code
-            <Input name="code" className="auth-code" autoComplete="one-time-code" inputMode="numeric" placeholder="000000" required />
+            <Input name="code" className="auth-code" autoComplete="one-time-code" inputMode="numeric" required />
           </label>}
           {mode === "reset" && <label className="check"><input name="confirm" type="checkbox" required /> Confirm the password change for this account</label>}
           <ErrorMessage error={error} />

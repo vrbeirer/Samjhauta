@@ -118,6 +118,7 @@ def wedding_pdf(
     submission: SideSubmission | None,
     rounds: list[NegotiationRound],
     outcome: Plan | GapReport | None,
+    host_name: str | None = None,
 ) -> bytes:
     output = BytesIO()
     doc = SimpleDocTemplate(
@@ -133,6 +134,8 @@ def wedding_pdf(
         paragraph("Wedding negotiation", TITLE),
         paragraph(f"{city}  ·  {STATE_LABEL[state]}  ·  {side_label(side)}", SUBTITLE),
     ]
+    if host_name:
+        story.append(paragraph(f"Invitation from {host_name}", SUBTITLE))
     if isinstance(outcome, Plan):
         story.extend([paragraph("Agreed wedding plan", SECTION), *plan_items(outcome)])
     elif isinstance(outcome, GapReport):

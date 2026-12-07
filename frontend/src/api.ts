@@ -27,13 +27,16 @@ export type SubmissionInput = {
   flexibility_notes: string | null
 }
 export type Submission = SubmissionInput & { side: Side; submitted_at: string }
-export type Summary = { id: string; city: string; state: State; side: Side }
+export type Summary = { id: string; city: string; state: State; side: Side; host_name?: string | null }
+export type InvitePreview = { host_name: string | null; side: Side }
+export type VenueReference = { name: string; source: string; vegetarian_paise: number; non_vegetarian_paise: number }
 export type Negotiation = Summary & {
   created_by?: string
   previous_attempt_id: string | null
   submissions: Submission[]
   run_retryable: boolean
   run_budget_exhausted: boolean
+  venue_reference?: VenueReference | null
 }
 export type Plan = {
   allocations_paise: Partial<Record<WeddingFunction, number>>

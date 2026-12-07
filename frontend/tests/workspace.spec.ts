@@ -22,7 +22,7 @@ async function emailCode(email: string, subject: string) {
     )
     if (!match) return ""
     const mail = await fetch(`${mailpit}/api/v1/message/${match.ID}`).then(response => response.json())
-    code = /\b[0-9]{6}\b/.exec(`${mail.Text ?? ""} ${mail.HTML ?? ""}`)?.[0] ?? ""
+    code = /\b[0-9]{6,10}\b/.exec(`${mail.Text ?? ""} ${mail.HTML ?? ""}`)?.[0] ?? ""
     return code
   }, { timeout: 15000, intervals: [250, 500, 1000] }).not.toBe("")
   return code
@@ -108,7 +108,7 @@ test("Google sign in starts Supabase PKCE and the callback offers email fallback
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible()
 })
 
-test("duplicate signup stays on sign-in, and a pasted reset code keeps all six digits", async ({ page }) => {
+test("duplicate signup stays on sign-in, and a pasted reset code keeps all eight digits", async ({ page }) => {
   await page.route(`${supabase}/auth/v1/signup`, route => route.fulfill({ json: {
     id: "4aa52cbc-bc9e-4e4e-94a5-3281b680813a", email: "fixture@example.com", identities: [],
   } }))
@@ -125,11 +125,19 @@ test("duplicate signup stays on sign-in, and a pasted reset code keeps all six d
   await page.getByRole("button", { name: "Forgot password?" }).click()
   await page.getByRole("button", { name: "Send reset code" }).click()
   await expect(page.getByRole("status")).toContainText("a reset code is on its way")
-  await page.getByLabel("Verification code").fill(" ０１２ ３４５ ")
+  await page.getByLabel("Verification code").fill(" ０１２３ ４５６７ ")
   const request = page.waitForRequest(item => item.url() === `${supabase}/auth/v1/verify`)
   await page.getByRole("button", { name: "Verify reset code" }).click()
-  expect((await request).postDataJSON()).toMatchObject({ token: "012345", type: "recovery" })
+  expect((await request).postDataJSON()).toMatchObject({ token: "01234567", type: "recovery" })
   await expect(page.getByRole("alert")).toContainText("invalid or expired")
+})
+
+test("an invite shows its host and the assigned side before sign-in", async ({ page }) => {
+  await page.route("**/api/v1/invites/preview", route => route.fulfill({ json: { host_name: "Asha Rao", side: "dulhan" } }))
+  await page.goto(`/join#token=${"a".repeat(64)}`)
+  await expect(page).toHaveURL(/\/join$/)
+  await expect(page.getByText("Asha Rao invited you to Samjhauta.")).toBeVisible()
+  await expect(page.getByText("Your role: Dulhan’s side")).toBeVisible()
 })
 
 test("two verified families submit privately, watch a live negotiation, and start a fresh attempt", async ({ browser }) => {
@@ -155,8 +163,10 @@ test("two verified families submit privately, watch a live negotiation, and star
     await owner.goto("/signin")
     await signUp(owner, emails[0])
     await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
+    await owner.getByLabel("Your name").fill("Asha Rao")
     await owner.getByLabel("Wedding city").fill(`Mumbai browser ${crypto.randomUUID().slice(0, 8)}`)
     await owner.getByLabel("Your side").selectOption("dulhan")
+    await expect(owner.getByText("Your link invites", { exact: false })).toContainText("Dulha’s side")
     const created = owner.waitForResponse(response => response.url().endsWith("/api/v1/negotiations") &&
       response.request().method() === "POST")
     await owner.getByRole("button", { name: "Create negotiation" }).click()
@@ -171,8 +181,10 @@ test("two verified families submit privately, watch a live negotiation, and star
 
     await guest.goto(invite)
     await expect(guest).toHaveURL(/\/join$/)
+    await expect(guest.getByText("Asha Rao invited you to Samjhauta.")).toBeVisible()
     await signUp(guest, emails[1])
     await expect(guest.getByRole("heading", { name: "Join the negotiation" })).toBeVisible()
+    await expect(guest.getByText("This invitation is for", { exact: false })).toContainText("Dulha’s side")
     await guest.getByRole("button", { name: "Accept invitation" }).click()
     await expect(guest.getByRole("heading", { name: "Dulha’s side" })).toBeVisible()
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
