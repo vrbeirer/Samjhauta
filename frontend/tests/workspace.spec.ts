@@ -113,7 +113,7 @@ test("duplicate signup stays on sign-in, and a pasted reset code keeps all six d
     id: "4aa52cbc-bc9e-4e4e-94a5-3281b680813a", email: "fixture@example.com", identities: [],
   } }))
   await page.route(`${supabase}/auth/v1/recover**`, route => route.fulfill({ json: {} }))
-  await page.route(`${supabase}/auth/v1/verify`, route => route.fulfill({ status: 403, json: { code: "otp_expired" } }))
+  await page.route(`${supabase}/auth/v1/verify`, route => route.fulfill({ status: 403, json: { error_code: "otp_expired" } }))
 
   await page.goto("/signup")
   await page.getByLabel("Email address").fill("fixture@example.com")
