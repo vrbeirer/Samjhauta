@@ -1,6 +1,7 @@
 import { ArrowDown, ListChecks } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { api, apiUrl, ApiError, message, rupees, sideName, stateName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
+import { ProvisionalPlan } from "./provisional-plan"
 import { Button, ErrorMessage } from "./ui"
 
 const constraintLabel = { budget: "Contribution limits", functions: "Required functions", guest_count: "Guest count", venue: "Venue and pricing" }
@@ -151,6 +152,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   if (connection === "closed") return <ErrorMessage error="The transcript is unavailable. Sign in again or return to your negotiations." />
 
   const current = progress.round_number ?? 1
+  const provisional = outcome?.state === "FLAGGED_GAP" && !rounds.length
   const running = !progress.run_budget_exhausted && !progress.run_retryable &&
     progress.state !== "ACCEPTED" && progress.state !== "FLAGGED_GAP"
   return <section className="transcript" aria-labelledby="transcript-title">
@@ -165,7 +167,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
           progress.run_retryable ? "This step is waiting to retry." :
           progress.state === "NEGOTIATING" ? `Round ${current} is in progress` :
           progress.state === "VENDOR_GROUNDING" ? "Waiting for price checks" :
-          outcome?.state === "FLAGGED_GAP" && !rounds.length ? "Full venue quote unavailable" : stateName[progress.state]}
+          provisional ? "Provisional terms ready · full quote pending" : stateName[progress.state]}
       </div>
       {running && <p className="muted">{progress.state === "NEGOTIATING"
         ? "Each round shows a proposed plan and how the families responded. The outcome appears here when the negotiation ends."
@@ -175,20 +177,17 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
       <a className="transcript-jump" href="#family-submissions">Compare family submissions <ArrowDown size={16} aria-hidden="true" /></a>
     </header>
     {outcome && <article className="card stack final-outcome">
-      <h2>{outcome.state === "ACCEPTED" ? "Agreed wedding plan" : rounds.length ? "What kept the plans apart" : "Full venue quote unavailable"}</h2>
-      {outcome.state === "ACCEPTED" ? <PlanDetails plan={outcome.outcome} /> : <>
+      <h2>{outcome.state === "ACCEPTED" ? "Agreed wedding plan" : provisional ? "Provisional negotiation" : "What kept the plans apart"}</h2>
+      {outcome.state === "ACCEPTED" ? <PlanDetails plan={outcome.outcome} /> : provisional ? <>
+        <p>Here’s a starting proposal based on both submissions. A complete quote for the hall and requested functions is still needed to check affordability and run the priced negotiation rounds.</p>
+        <ProvisionalPlan negotiation={negotiation} />
+        <p className="muted">If either family wants to revise its limits or preferences, start a fresh attempt. Both families can review their previous answers before submitting again.</p>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void requestAction("attempts")}>{busy ? "Opening attempt…" : "Revise the proposal"}</Button>
+      </> : <>
         <p>{outcome.outcome.explanation}</p>
-        {!rounds.length && negotiation.venue_reference && <div className="notice stack">
-          <h3>Published catering rates at {negotiation.venue_reference.name}</h3>
-          <p>From ₹{rupees(negotiation.venue_reference.vegetarian_paise, true)} per vegetarian plate and ₹{rupees(negotiation.venue_reference.non_vegetarian_paise, true)} per non-vegetarian plate, before taxes.</p>
-          <p>Ask the hotel for a written quote covering the hall, functions, dates, and guest count.</p>
-          <a className="transcript-jump" href={negotiation.venue_reference.source} target="_blank" rel="noreferrer">View published rates</a>
-        </div>}
         <ul className="constraint-list">{outcome.outcome.conflicting_constraints.map(item => <li key={item}>{constraintLabel[item]}</li>)}</ul>
-        {rounds.length ? <>
-          <p className="muted">A fresh attempt lets each side review and edit its last submission. This transcript stays available.</p>
-          <Button type="button" disabled={busy} onClick={() => void requestAction("attempts")}>{busy ? "Opening attempt…" : "Start a fresh attempt"}</Button>
-        </> : <Button type="button" variant="outline" onClick={() => navigate("/app")}>Back to your negotiations</Button>}
+        <p className="muted">A fresh attempt lets each side review and edit its last submission. This transcript stays available.</p>
+        <Button type="button" disabled={busy} onClick={() => void requestAction("attempts")}>{busy ? "Opening attempt…" : "Start a fresh attempt"}</Button>
       </>}
     </article>}
     {rounds.length > 0 && <ol className="transcript-rounds">

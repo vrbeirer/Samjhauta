@@ -35,6 +35,8 @@ Each negotiation has a budget of 64 outbound model requests. The worker reserves
 
 Before round one, the worker snapshots cached ranges in the negotiation city. A proposal that switches venue types uses the new type's ranges from the same snapshot. For a plan with `cost_basis: "venue_rental"`, allocations, contributions, and `total_paise` cover hall rent. Plans saved before cost basis was introduced use the prior function estimate convention.
 
+If the cache lacks prices for the requested functions, the priced run ends before round one. The shared view can still derive a provisional proposal from the two visible submissions, including the guest-range overlap, function choices, and combined contribution ceiling. Any published per-plate reference covers one meal at the suggested guest count. Both families can revise their submissions through a linked fresh attempt.
+
 Each round uses a CrewAI Flow to generate a proposal, collect both side agents' reactions, and finalize the result. The worker owns retries and stores completed rounds in Supabase. CrewAI telemetry and tracing are disabled.
 
 For v1, the city is agreed at session creation and stays fixed for that attempt. Each side provides a maximum contribution, a guest range, and required functions. Venue preference and flexibility notes can guide selection within those bounds. An accepted plan needs both side agents to accept the same proposal. The backend verifies both sides' hard limits and the cached price range for each function at the proposed venue type. The fifth committed round ends with a gap report if no valid plan is accepted.

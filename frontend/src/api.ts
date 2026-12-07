@@ -109,7 +109,7 @@ export function paiseFromRupees(text: string) {
   return paise > 0n && paise <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(paise) : null
 }
 
-export function rupees(paise: number, display = false) {
+export function rupees(paise: number | bigint, display = false) {
   const value = BigInt(paise)
   const whole = value / 100n
   const fraction = value % 100n

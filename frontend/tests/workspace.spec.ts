@@ -140,6 +140,48 @@ test("an invite shows its host and the assigned side before sign-in", async ({ p
   await expect(page.getByText("Your role: Dulhan’s side")).toBeVisible()
 })
 
+test("a missing venue quote shows a provisional negotiation and allows a revision", async ({ page }) => {
+  const id = "529a9d25-45de-4ef2-b5c3-d3c4e1cca5b8"
+  const next = "7a054516-a444-4c3b-82b2-4e86b3d95f4b"
+  const root = `**/api/v1/negotiations/${id}`
+  await page.addInitScript(() => {
+    localStorage.setItem("sb-127-auth-token", JSON.stringify({
+      access_token: "fixture-token", refresh_token: "fixture-refresh", expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "25e8b418-52e9-43be-8198-cfb00cae4c5b", app_metadata: {}, user_metadata: {}, aud: "authenticated" },
+    }))
+  })
+  const common = {
+    budget_paise: 9_000_000, venue_preference: "Radisson Blu", flexibility_notes: null,
+    submitted_at: "2026-12-07T09:00:00Z",
+  }
+  const progress = { state: "FLAGGED_GAP", run_retryable: false, run_budget_exhausted: false }
+  await page.route(root, route => route.fulfill({ json: {
+    ...progress, id, city: "Bengaluru", side: "dulha", previous_attempt_id: null,
+    submissions: [
+      { ...common, side: "dulha", minimum_guest_count: 90, guest_count: 150, functions: ["wedding", "reception"], required_functions: ["reception"] },
+      { ...common, side: "dulhan", minimum_guest_count: 100, guest_count: 130, functions: ["wedding", "sangeet"], required_functions: [] },
+    ],
+    venue_reference: { name: "Radisson Blu", source: "https://example.com", vegetarian_paise: 265000, non_vegetarian_paise: 275000 },
+  } }))
+  await page.route(`${root}/events`, route => route.fulfill({ contentType: "text/event-stream", body:
+    `event: state\ndata: ${JSON.stringify({ ...progress, round_number: null })}\n\nevent: outcome\ndata: ${JSON.stringify({
+      state: "FLAGGED_GAP", outcome: { conflicting_constraints: ["venue"], explanation: "No full quote." },
+    })}\n\n`,
+  }))
+  await page.route(`${root}/attempts`, route => route.fulfill({ status: 201, json: { negotiation_id: next } }))
+  await page.goto(`/negotiations/${id}/shared`)
+  const proposal = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Provisional negotiation" }) })
+  await expect(proposal).toContainText("100–130")
+  await expect(proposal).toContainText("Start with Wedding")
+  await expect(proposal).toContainText("Ask the other family to confirm Reception")
+  await expect(proposal).toContainText("Price Sangeet separately")
+  await expect(proposal).toContainText("₹2,65,000")
+  await expect(proposal).toContainText("exceeds the combined budget by ₹85,000")
+  await expect(proposal).not.toContainText("₹₹")
+  await proposal.getByRole("button", { name: "Revise the proposal" }).click()
+  await expect(page).toHaveURL(new RegExp(`/negotiations/${next}$`))
+})
+
 test("two verified families submit privately, watch a live negotiation, and start a fresh attempt", async ({ browser }) => {
   test.skip(!secret, "Set the local Supabase secret key for fixture cleanup")
   // Keep repeated local test runs from consuming the user's loopback rate limit.
