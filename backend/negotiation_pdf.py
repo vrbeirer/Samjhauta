@@ -1,0 +1,192 @@
+from io import BytesIO
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer
+
+from backend.agents.schemas import GapReport, NegotiationRound, Plan
+from backend.submissions import SideSubmission
+
+PLUM = colors.HexColor("#552C41")
+GOLD = colors.HexColor("#A36D3C")
+CREAM = colors.HexColor("#FFF8EE")
+INK = colors.HexColor("#40333A")
+BODY = ParagraphStyle(
+    "Body", fontName="Helvetica", fontSize=10, leading=15, textColor=INK, spaceAfter=5
+)
+SECTION = ParagraphStyle(
+    "Section",
+    fontName="Times-Bold",
+    fontSize=17,
+    leading=21,
+    textColor=PLUM,
+    spaceBefore=12,
+    spaceAfter=6,
+    keepWithNext=True,
+)
+TITLE = ParagraphStyle(
+    "Title",
+    fontName="Times-Roman",
+    fontSize=34,
+    leading=38,
+    textColor=PLUM,
+    alignment=TA_CENTER,
+    spaceAfter=7,
+)
+SUBTITLE = ParagraphStyle(
+    "Subtitle", parent=BODY, alignment=TA_CENTER, textColor=GOLD, spaceAfter=15
+)
+STATE_LABEL = {
+    "CREATED": "Collecting submissions",
+    "BOTH_SIDES_SUBMITTED": "Submissions received",
+    "VENDOR_GROUNDING": "Checking venue prices",
+    "NEGOTIATING": "Negotiation in progress",
+    "ACCEPTED": "Plan accepted",
+    "FLAGGED_GAP": "No agreement",
+}
+
+
+def side_label(side: str) -> str:
+    return f"{side.title()}’s side"
+
+
+def money(paise: int) -> str:
+    rupees, cents = divmod(paise, 100)
+    return f"INR {rupees:,}.{cents:02d}"
+
+
+def paragraph(text: str, style: ParagraphStyle = BODY) -> Paragraph:
+    return Paragraph(escape(text).replace("\n", "<br/>"), style)
+
+
+def item(label: str, value: str) -> Paragraph:
+    return Paragraph(
+        f"<b>{label}</b> &nbsp; {escape(value).replace(chr(10), '<br/>')}", BODY
+    )
+
+
+def plan_items(plan: Plan) -> list[Paragraph]:
+    cost = (
+        "Published venue rent"
+        if plan.cost_basis == "venue_rental"
+        else "Estimated function cost"
+    )
+    return [
+        item("Venue", plan.venue_type),
+        item("Guests", f"{plan.guest_count:,}"),
+        item(cost, money(plan.total_paise)),
+        item(side_label("dulhan"), money(plan.dulhan_contribution_paise)),
+        item(side_label("dulha"), money(plan.dulha_contribution_paise)),
+        *(
+            item(function.title(), money(amount))
+            for function, amount in plan.allocations_paise.items()
+        ),
+    ]
+
+
+def wedding_page(canvas, document) -> None:
+    width, height = A4
+    canvas.saveState()
+    canvas.setFillColor(CREAM)
+    canvas.rect(0, 0, width, height, fill=1, stroke=0)
+    canvas.setStrokeColor(GOLD)
+    canvas.setLineWidth(0.6)
+    canvas.roundRect(22, 22, width - 44, height - 44, 15, fill=0, stroke=1)
+    canvas.setFillColor(PLUM)
+    canvas.setFont("Times-Bold", 14)
+    canvas.drawCentredString(width / 2, height - 50, "Samjhauta")
+    for center in (width / 2 - 66, width / 2 + 66):
+        for rotation in (0, 45, 90, 135):
+            canvas.saveState()
+            canvas.translate(center, height - 46)
+            canvas.rotate(rotation)
+            canvas.ellipse(-2.5, -10, 2.5, 10, fill=0, stroke=1)
+            canvas.restoreState()
+    canvas.setFont("Helvetica", 8)
+    canvas.drawString(48, 36, "SAMJHAUTA  /  PRIVATE WEDDING RECORD")
+    canvas.drawRightString(width - 48, 36, str(document.page))
+    canvas.restoreState()
+
+
+def wedding_pdf(
+    city: str,
+    state: str,
+    side: str,
+    submission: SideSubmission | None,
+    rounds: list[NegotiationRound],
+    outcome: Plan | GapReport | None,
+) -> bytes:
+    output = BytesIO()
+    doc = SimpleDocTemplate(
+        output,
+        pagesize=A4,
+        leftMargin=56,
+        rightMargin=56,
+        topMargin=74,
+        bottomMargin=55,
+        title="Samjhauta | Wedding negotiation",
+    )
+    story = [
+        paragraph("Wedding negotiation", TITLE),
+        paragraph(f"{city}  ·  {STATE_LABEL[state]}  ·  {side_label(side)}", SUBTITLE),
+    ]
+    if isinstance(outcome, Plan):
+        story.extend([paragraph("Agreed wedding plan", SECTION), *plan_items(outcome)])
+    elif isinstance(outcome, GapReport):
+        story.extend(
+            [
+                paragraph("Negotiation outcome", SECTION),
+                paragraph(outcome.explanation),
+                item(
+                    "Unresolved",
+                    ", ".join(
+                        value.replace("_", " ")
+                        for value in outcome.conflicting_constraints
+                    ),
+                ),
+            ]
+        )
+    story.append(paragraph("Your family’s submission", SECTION))
+    if submission:
+        story.extend(
+            [
+                item("Maximum contribution", money(submission.budget_paise)),
+                item(
+                    "Guest range",
+                    f"{submission.minimum_guest_count:,}–{submission.guest_count:,}",
+                ),
+                item(
+                    "Functions",
+                    ", ".join(value.title() for value in submission.functions),
+                ),
+                item(
+                    "Required functions",
+                    ", ".join(value.title() for value in submission.required_functions)
+                    or "None",
+                ),
+                item("Venue preference", submission.venue_preference),
+            ]
+        )
+        if submission.flexibility_notes:
+            story.append(item("Flexibility notes", submission.flexibility_notes))
+    else:
+        story.append(paragraph("Your side has not submitted its preferences yet."))
+    for round_ in rounds:
+        story.append(Spacer(1, 4))
+        story.append(
+            KeepTogether(
+                [
+                    paragraph(f"Round {round_.round_number}", SECTION),
+                    *plan_items(round_.proposal),
+                ]
+            )
+        )
+        for family, reaction in round_.side_reactions.items():
+            decision = "Accepted" if reaction.accepted else "Raised concerns"
+            story.append(item(side_label(family), f"{decision}. {reaction.reason}"))
+        story.append(item("Mediator’s note", round_.mediator_note))
+    doc.build(story, onFirstPage=wedding_page, onLaterPages=wedding_page)
+    return output.getvalue()

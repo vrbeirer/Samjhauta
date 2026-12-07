@@ -1,8 +1,8 @@
 import { LogOut, Moon, Sun } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
-import { authClient } from "./api"
-import { AuthView, resetKey } from "./auth"
+import { authClient, sideName, type Side } from "./api"
+import { AuthSuccess, AuthView, resetKey } from "./auth"
 import { Brand } from "./brand"
 import { Button, ErrorMessage } from "./ui"
 import "./styles.css"
@@ -30,6 +30,8 @@ export default function App() {
   const [reset, setReset] = useState(Boolean(sessionStorage.getItem(resetKey)))
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [authProblem, setAuthProblem] = useState("")
+  const [signedIn, setSignedIn] = useState(false)
+  const [joinedSide, setJoinedSide] = useState<Side | null>(null)
   const [signingOut, setSigningOut] = useState(false)
 
   const navigate = useCallback((next: string, replace = false) => {
@@ -53,6 +55,7 @@ export default function App() {
       setSession(session)
       if (event === "INITIAL_SESSION" && location.pathname === "/auth/callback") {
         if (!session) setAuthProblem("Google sign in could not be completed. Try again or use email.")
+        else setSignedIn(true)
         navigate(sessionStorage.getItem(inviteKey) ? "/join" : session ? "/app" : "/signin", true)
       }
       if (event === "INITIAL_SESSION" && !session) {
@@ -63,21 +66,36 @@ export default function App() {
     return () => subscription.unsubscribe()
   }, [client, navigate])
 
+  useEffect(() => {
+    if (!signedIn) return
+    const timer = window.setTimeout(() => setSignedIn(false), 3500)
+    return () => window.clearTimeout(timer)
+  }, [signedIn])
+
+  useEffect(() => {
+    if (!joinedSide) return
+    const timer = window.setTimeout(() => setJoinedSide(null), 4500)
+    return () => window.clearTimeout(timer)
+  }, [joinedSide])
+
   function setRecovery(active: boolean) {
     if (active) sessionStorage.setItem(resetKey, "active")
     else sessionStorage.removeItem(resetKey)
     setReset(active)
   }
 
-  function finishInvite(id?: string) {
+  function finishInvite(id?: string, side?: Side) {
     sessionStorage.removeItem(inviteKey)
     setInviteToken(null)
+    setJoinedSide(side ?? null)
     navigate(id ? `/negotiations/${id}` : "/app", true)
   }
 
   async function signOut() {
     if (!client) return
     setSigningOut(true)
+    setSignedIn(false)
+    setJoinedSide(null)
     setAuthProblem("")
     try {
       const { error } = await client.auth.signOut({ scope: "local" })
@@ -116,9 +134,10 @@ export default function App() {
         <h1>Samjhauta is unavailable</h1><p className="muted">The sign in service needs to be configured.</p>
       </section> : session === undefined ?
         <div className="skeleton" role="status" aria-label="Loading your workspace" /> :
-        !session || reset ? <AuthView client={client} invited={join} session={session} onReset={setRecovery} callbackError={authProblem} startWithSignup={path === "/signup"} /> :
+        !session || reset ? <AuthView client={client} invited={join} session={session} onReset={setRecovery} onSignedIn={() => setSignedIn(true)} callbackError={authProblem} startWithSignup={path === "/signup"} /> :
           <div key={session.user.id}>
             <ErrorMessage error={authProblem} />
+            {(signedIn || joinedSide) && <div className="auth-toast"><AuthSuccess>{joinedSide ? `You joined ${sideName[joinedSide]}.` : "Signed in successfully."}</AuthSuccess></div>}
             <Suspense fallback={<div className="skeleton" role="status" aria-label="Loading your workspace" />}>
               {join ? <JoinView inviteToken={inviteToken} token={session.access_token} email={session.user.email} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
               detail ? <NegotiationView key={detail[1]} id={detail[1]} sharedRoute={Boolean(detail[2])} token={session.access_token} userId={session.user.id} navigate={navigate} /> :

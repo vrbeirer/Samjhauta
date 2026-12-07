@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from backend.agents.schemas import GapReport, NegotiationRound, Plan
 from backend.contracts import Side
 from backend.ingress import client_ip
+from backend.negotiation_pdf import wedding_pdf
 from backend.scope import FILTER_VERSION, blocked_filters, trace_filter
 from backend.submissions import SideSubmission, SubmissionInput
 from backend.supabase import (
@@ -687,8 +688,10 @@ async def export_negotiation(
     access_token: AccessToken,
     user: VerifiedUser,
     client: Client,
+    accept: Annotated[str, Header()] = "",
 ) -> Response:
     require_action_target(negotiation_id, "export", confirmation)
+    extension = "pdf" if "application/pdf" in accept else "json"
     try:
         row = await read_snapshot_row(
             client,
@@ -709,11 +712,24 @@ async def export_negotiation(
             submission=own_submission,
             rounds=snapshot.negotiation_rounds,
             outcome=terminal.outcome if terminal else None,
-        ).model_dump_json(
-            indent=2,
-            exclude={
-                "rounds": {"__all__": {"side_reactions": {"__all__": {"position"}}}}
-            },
+        )
+        content = (
+            await asyncio.to_thread(
+                wedding_pdf,
+                document.city,
+                document.state,
+                side,
+                document.submission,
+                document.rounds,
+                document.outcome,
+            )
+            if extension == "pdf"
+            else document.model_dump_json(
+                indent=2,
+                exclude={
+                    "rounds": {"__all__": {"side_reactions": {"__all__": {"position"}}}}
+                },
+            )
         )
         # Recheck membership under the same row lock as deletion before releasing the file.
         await record_data_action(client, negotiation_id, user.id, "export")
@@ -724,11 +740,12 @@ async def export_negotiation(
     except (ValueError, IndexError, KeyError, TypeError) as error:
         raise HTTPException(502, "Unable to prepare the negotiation export.") from error
     return Response(
-        document,
-        media_type="application/json",
+        content,
+        media_type=f"application/{extension}",
         headers={
             "Cache-Control": "no-store",
-            "Content-Disposition": f'attachment; filename="samjhauta-{negotiation_id}.json"',
+            "Vary": "Accept",
+            "Content-Disposition": f'attachment; filename="samjhauta-{negotiation_id}.{extension}"',
         },
     )
 

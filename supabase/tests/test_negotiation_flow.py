@@ -11,6 +11,8 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from backend import telemetry
 from backend.agents.routing import PROVIDERS
 from backend.main import app
+from backend import worker
+from backend.vendor_pricing import GroundingUnavailable
 from backend.worker import process_available_run
 
 pytestmark = [
@@ -338,14 +340,26 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
             ).status_code == 409
             observed = []
             if gap:
-                async with httpx.AsyncClient(
-                    transport=scripted_models(gap, False, observed)
-                ) as models:
-                    for attempt in range(3):
-                        if attempt:
-                            await make_run_available(db, row)
-                        assert await process_available_run(db, models)
-                        assert not await process_available_run(db, models)
+
+                async def transient_lookup_failure(*_):
+                    raise GroundingUnavailable("Temporary vendor cache failure")
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(worker, "vendor_grounding", transient_lookup_failure)
+                    async with httpx.AsyncClient(
+                        transport=scripted_models(gap, False, observed)
+                    ) as models:
+                        for attempt in range(3):
+                            if attempt:
+                                await make_run_available(db, row)
+                            assert await process_available_run(db, models)
+                            assert not await process_available_run(db, models)
+                            status = (
+                                (await api.get(url, headers=second_headers))
+                                .raise_for_status()
+                                .json()
+                            )
+                            assert status["run_retryable"] is (attempt == 2)
                 assert not observed
                 paused = (
                     (await api.get(url, headers=second_headers))
@@ -661,7 +675,12 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 (await db.delete(f"/auth/v1/admin/users/{user_id}")).raise_for_status()
 
 
-async def test_invites_are_private_single_use_expiring_and_revocable(monkeypatch):
+@pytest.mark.parametrize(
+    ("creator_side", "guest_side"), [("dulhan", "dulha"), ("dulha", "dulhan")]
+)
+async def test_invites_are_private_single_use_expiring_and_revocable(
+    monkeypatch, creator_side, guest_side
+):
     monkeypatch.setenv("SUPABASE_URL", AUTH_URL)
     monkeypatch.setenv("NEGOTIATION_INVITE_SECRET", secrets.token_hex(32))
     monkeypatch.setenv("NEGOTIATION_INVITE_TTL_SECONDS", "86400")
@@ -689,7 +708,7 @@ async def test_invites_are_private_single_use_expiring_and_revocable(monkeypatch
                         await api.post(
                             base,
                             headers=headers_for_submission(owner),
-                            json={"city": city, "side": "dulhan"},
+                            json={"city": city, "side": creator_side},
                         )
                     )
                     .raise_for_status()
@@ -732,14 +751,17 @@ async def test_invites_are_private_single_use_expiring_and_revocable(monkeypatch
             )
             assert (await api.post(redeem, json=invites[0], headers=winner)).json() == {
                 "negotiation_id": first,
-                "side": "dulha",
+                "side": guest_side,
             }
             assert (
                 await api.get(f"{base}/{first}", headers=outsider)
             ).status_code == 404
-            assert (await api.get(f"{base}/{first}", headers=winner)).json()[
-                "submissions"
-            ] == []
+            guest_detail = (await api.get(f"{base}/{first}", headers=winner)).json()
+            assert guest_detail["submissions"] == []
+            assert guest_detail["side"] == guest_side
+            assert (await api.get(f"{base}/{first}", headers=owner)).json()[
+                "side"
+            ] == creator_side
             assert (
                 await api.get(f"{base}/{first}/invite", headers=winner)
             ).status_code == 404

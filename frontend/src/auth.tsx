@@ -1,5 +1,5 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js"
-import { ArrowLeft, ArrowRight, LockKeyhole } from "lucide-react"
+import { ArrowLeft, ArrowRight, Check, LockKeyhole } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { Button, ErrorMessage, Input } from "./ui"
 
@@ -35,15 +35,21 @@ function authError(error: unknown) {
     case "weak_password": return "Choose a stronger password with at least eight characters."
     case "same_password": return "Choose a password you haven’t just used."
     case "user_already_exists": return "That address already has an account. Sign in to continue."
+    case "email_exists": return "That address already has an account. Sign in to continue."
     default: return "We couldn’t complete that request. Try again."
   }
 }
 
-export function AuthView({ client, invited, session, onReset, callbackError, startWithSignup }: {
+export function AuthSuccess({ children }: { children: string }) {
+  return <p role="status" className="auth-success"><span><Check size={16} aria-hidden="true" /></span>{children}</p>
+}
+
+export function AuthView({ client, invited, session, onReset, onSignedIn, callbackError, startWithSignup }: {
   client: SupabaseClient
   invited: boolean
   session: Session | null
   onReset: (active: boolean) => void
+  onSignedIn: () => void
   callbackError: string
   startWithSignup: boolean
 }) {
@@ -66,7 +72,7 @@ export function AuthView({ client, invited, session, onReset, callbackError, sta
     const data = new FormData(event.currentTarget)
     const address = email.trim()
     const password = String(data.get("password") ?? "")
-    const code = String(data.get("code") ?? "").trim()
+    const code = String(data.get("code") ?? "").normalize("NFKC").replace(/[\s-]/g, "")
     setBusy(true)
     setError("")
     setNotice("")
@@ -78,16 +84,33 @@ export function AuthView({ client, invited, session, onReset, callbackError, sta
           setNotice("Enter your signup code, or request a new one below.")
         } else if (result.error) {
           throw result.error
+        } else {
+          onSignedIn()
         }
       } else if (mode === "signup") {
-        const { error } = await client.auth.signUp({ email: address, password })
+        const { data, error } = await client.auth.signUp({ email: address, password })
         if (error) throw error
+        if (data.user?.identities?.length === 0) {
+          changeMode("signin")
+          setError("That address already has an account. Sign in with Google or use your password.")
+          return
+        }
+        if (data.session) {
+          onSignedIn()
+          return
+        }
         changeMode("verify")
+        setNotice("Verification code requested. Check your inbox and spam folder.")
       } else if (mode === "recover") {
         const { error } = await client.auth.resetPasswordForEmail(address)
         if (error) throw error
         changeMode("recover-code")
+        setNotice("If this email has an account, a reset code is on its way.")
       } else if (needsCode) {
+        if (!/^[0-9]{6}$/.test(code)) {
+          setError("Enter the full six-digit code from your latest email.")
+          return
+        }
         const recovering = mode === "recover-code"
         if (recovering) onReset(true)
         const { data, error } = await client.auth.verifyOtp({
@@ -97,7 +120,12 @@ export function AuthView({ client, invited, session, onReset, callbackError, sta
           if (recovering) onReset(false)
           throw error ?? new Error("Missing session")
         }
-        if (recovering) changeMode("reset")
+        if (recovering) {
+          changeMode("reset")
+          setNotice("Reset code verified.")
+        } else {
+          onSignedIn()
+        }
       } else if (mode === "reset") {
         if (!session || data.get("confirm") !== "on") return
         const { error } = await client.auth.updateUser({ password })
@@ -126,7 +154,8 @@ export function AuthView({ client, invited, session, onReset, callbackError, sta
         ? await client.auth.resend({ type: "signup", email: email.trim() })
         : await client.auth.resetPasswordForEmail(email.trim())
       if (result.error) throw result.error
-      setNotice("Check your inbox for a new code.")
+      setNotice(mode === "verify" ? "Check your inbox and spam folder for the new code."
+        : "If this email has an account, a new reset code is on its way.")
     } catch (error) {
       setError(authError(error))
     } finally {
@@ -164,7 +193,7 @@ export function AuthView({ client, invited, session, onReset, callbackError, sta
           {invited && <p className="eyebrow">Wedding invitation</p>}
           <h1>{titles[mode]}</h1>
           <p className="muted">
-            {needsCode ? <>Enter the six digit code sent to <strong>{email}</strong>.</>
+            {needsCode ? <>Enter the six-digit code sent to <strong>{email}</strong>.</>
               : mode === "reset" ? <>Update the password for <strong>{session?.user.email}</strong>.</>
               : mode === "recover" ? "Enter your account email to receive a reset code."
               : invited ? "Sign in or create an account to accept your invitation."
@@ -172,7 +201,7 @@ export function AuthView({ client, invited, session, onReset, callbackError, sta
           </p>
         </div>
         {signedOut && <>
-          <Button type="button" variant="outline" onClick={google} disabled={busy}>Continue with Google</Button>
+          <Button type="button" variant="outline" onClick={google} disabled={busy} className="google-signin"><img src="/google-g.png" alt="" width="18" height="18" /> Continue with Google</Button>
           <div className="divider"><span>or use email</span></div>
         </>}
         <form key={mode} onSubmit={submit} className="stack">
@@ -188,11 +217,11 @@ export function AuthView({ client, invited, session, onReset, callbackError, sta
             {mode !== "signin" && <small id="password-hint">At least eight characters.</small>}
           </div>}
           {needsCode && <label>Verification code
-            <Input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required />
+            <Input name="code" className="auth-code" autoComplete="one-time-code" inputMode="numeric" placeholder="000000" required />
           </label>}
           {mode === "reset" && <label className="check"><input name="confirm" type="checkbox" required /> Confirm the password change for this account</label>}
           <ErrorMessage error={error} />
-          {notice && <p role="status" className="notice">{notice}</p>}
+          {notice && <AuthSuccess>{notice}</AuthSuccess>}
           <Button type="submit" disabled={busy || (mode === "reset" && !session)}>
             {busy ? "Please wait…" : actions[mode]} <ArrowRight size={16} aria-hidden="true" />
           </Button>

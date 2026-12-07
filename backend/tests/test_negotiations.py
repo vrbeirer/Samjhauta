@@ -95,7 +95,8 @@ async def test_data_action_requires_the_exact_confirmation(api_client, action):
             assert response.status_code == 422
 
 
-async def test_export_drops_prepared_data_if_negotiation_is_deleted(api_client):
+@pytest.mark.parametrize("audit_status", [200, 404])
+async def test_pdf_export_rechecks_membership_before_download(api_client, audit_status):
     calls = []
 
     def handler(request):
@@ -119,7 +120,13 @@ async def test_export_drops_prepared_data_if_negotiation_is_deleted(api_client):
                         "state": "CREATED",
                         "outcome": None,
                         "negotiation_members": [{"side": "dulhan"}],
-                        "side_submissions": [],
+                        "side_submissions": [
+                            {
+                                **SUBMISSION,
+                                "side": "dulhan",
+                                "submitted_at": "2026-11-28T00:00:00Z",
+                            }
+                        ],
                         "negotiation_rounds": [],
                         "run_retryable": False,
                         "run_budget_exhausted": False,
@@ -133,12 +140,12 @@ async def test_export_drops_prepared_data_if_negotiation_is_deleted(api_client):
             "p_user_id": USER_ID,
             "p_action": "export",
         }
-        return httpx.Response(404)
+        return httpx.Response(audit_status)
 
     async with api_client(handler) as client:
         result = await client.post(
             f"{URL}/{NEGOTIATION_ID}/export",
-            headers=USER_HEADERS,
+            headers={**USER_HEADERS, "Accept": "application/pdf"},
             json={
                 "action": "export",
                 "negotiation_id": NEGOTIATION_ID,
@@ -150,10 +157,16 @@ async def test_export_drops_prepared_data_if_negotiation_is_deleted(api_client):
         "/rest/v1/negotiations",
         "/rest/v1/rpc/confirm_negotiation_data_action",
     ]
-    assert result.status_code == 404
-    assert (
-        "New Delhi" not in result.text and "content-disposition" not in result.headers
-    )
+    assert result.status_code == audit_status
+    if audit_status == 200:
+        assert result.headers["content-type"] == "application/pdf"
+        assert result.headers["content-disposition"].endswith('.pdf"')
+        assert result.content.startswith(b"%PDF-")
+    else:
+        assert (
+            "New Delhi" not in result.text
+            and "content-disposition" not in result.headers
+        )
 
 
 @pytest.mark.parametrize("method", ["get", "post"])

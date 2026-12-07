@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Check, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { ApiError, api, message, sideName, stateName, type Invite, type Negotiation, type Side, type Submission, type Summary } from "./api"
+import { ApiError, api, apiResponse, message, sideName, stateName, type Invite, type Negotiation, type Side, type Submission, type Summary } from "./api"
 import { SubmissionForm, SubmissionSummary } from "./submission"
 import { Transcript } from "./transcript"
 import { Button, ErrorMessage, Input } from "./ui"
@@ -112,7 +112,7 @@ const inviteStatus = {
   unavailable: "There is no invitation for this negotiation.",
 }
 
-function Invitation({ token, id, refreshVersion }: { token: string; id: string; refreshVersion: number }) {
+function Invitation({ token, id, side, refreshVersion }: { token: string; id: string; side: Side; refreshVersion: number }) {
   const [invite, setInvite] = useState<Invite | null>(null)
   const [error, setError] = useState("")
   const [confirm, setConfirm] = useState(false)
@@ -154,7 +154,7 @@ function Invitation({ token, id, refreshVersion }: { token: string; id: string; 
   }
 
   return <aside className="card stack invite-card">
-    <div className="section-heading"><Link2 size={20} aria-hidden="true" /><h2>Invite the other side</h2></div>
+    <div className="section-heading"><Link2 size={20} aria-hidden="true" /><h2>Invite {sideName[side === "dulha" ? "dulhan" : "dulha"]}</h2></div>
     <ErrorMessage error={error} />
     {error && !invite && <Button type="button" variant="outline" onClick={() => { setError(""); void load() }}>Try again</Button>}
     {!invite && !error && <div className="skeleton" role="status" aria-label="Loading invitation" />}
@@ -208,18 +208,22 @@ function NegotiationDataActions({ negotiation, token, onDeleted, onUnavailable }
     setBusy(true)
     setError("")
     try {
-      const data = await api<unknown>(token, `/negotiations/${id}/${action}`, {
+      const response = await apiResponse(token, `/negotiations/${id}/${action}`, {
         method: "POST",
+        headers: action === "export" ? { Accept: "application/pdf" } : undefined,
         body: JSON.stringify({ action, negotiation_id: id, confirmed: true }),
       })
       if (action === "delete") {
         onDeleted()
         return
       }
+      if (response.headers.get("Content-Type")?.split(";")[0] !== "application/pdf") {
+        throw new ApiError(502, "The PDF is unavailable right now. Try again shortly.")
+      }
       const download = document.createElement("a")
-      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }))
+      const url = URL.createObjectURL(await response.blob())
       download.href = url
-      download.download = `samjhauta-${id}.json`
+      download.download = `samjhauta-${id}.pdf`
       document.body.append(download)
       download.click()
       download.remove()
@@ -248,17 +252,17 @@ function NegotiationDataActions({ negotiation, token, onDeleted, onUnavailable }
       }}>Delete negotiation</Button>
     </div>
     {action && <div className="stack" role="group" aria-labelledby="confirm-data-action-title">
-      <h3 id="confirm-data-action-title">{action === "export" ? "Download negotiation data" : "Delete this negotiation for both families"}</h3>
+      <h3 id="confirm-data-action-title">{action === "export" ? "Download your wedding negotiation" : "Delete this negotiation for both families"}</h3>
       <p><strong>{negotiation.city}</strong> · <span className="muted">{stateName[negotiation.state]}</span></p>
       <p className="muted">{action === "export"
-        ? "Your JSON file includes your submission, plus any shared rounds and outcome available for this negotiation."
+        ? "Your PDF includes your submission, plus any shared rounds and outcome available for this negotiation."
         : "Both families will lose access immediately. The invite will stop working and the data will be permanently removed after 30 days."}</p>
       <ErrorMessage error={error} />
       <div className="button-row">
         <Button ref={confirmation} type="button" variant="outline" disabled={busy} onClick={() => setAction(null)}>Cancel</Button>
         <Button type="button" variant={action === "delete" ? "outline" : "default"} className={action === "delete" ? "delete-action" : undefined}
           disabled={busy} onClick={() => void confirm()}>
-          {action === "export" ? (busy ? "Preparing file…" : "Download JSON") : (busy ? "Deleting…" : "Confirm deletion")}
+          {action === "export" ? (busy ? "Preparing PDF…" : "Download PDF") : (busy ? "Deleting…" : "Confirm deletion")}
         </Button>
       </div>
     </div>}
@@ -345,7 +349,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
           {!shared && <p className="muted">{submitted
             ? "Waiting for the other family. You can edit your answers until they submit."
             : "Set your family’s budget, guest range, and wedding preferences."}</p>}
-          {shared && <p className="shared-ready"><Check size={16} aria-hidden="true" /> Both families submitted their preferences</p>}
+          {shared && <p className="shared-ready"><Check size={16} aria-hidden="true" /> You’re on {sideName[negotiation.side]} · Both families submitted</p>}
           {negotiation.previous_attempt_id && <a className="prior-attempt-link"
             href={`/negotiations/${negotiation.previous_attempt_id}`}>View previous attempt</a>}
         </div>
@@ -355,7 +359,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
         <div className="workspace-grid">
           <SubmissionForm negotiation={negotiation} token={token} onSaved={load} onRefresh={load} draft={draft} />
           {negotiation.created_by === userId && !negotiation.previous_attempt_id ?
-            <Invitation token={token} id={id} refreshVersion={inviteVersion} /> :
+            <Invitation token={token} id={id} side={negotiation.side} refreshVersion={inviteVersion} /> :
             <aside className="card stack"><div className="section-heading"><LockKeyhole size={20} aria-hidden="true" /><h2>Submission privacy</h2></div>
               <p className="muted">Each family sees only their own details until both submissions are saved. Then both submissions become visible and edits close.</p>
             </aside>}
@@ -380,7 +384,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
 
 export function JoinView({ inviteToken, token, email, onJoined, onDismiss }: {
   inviteToken: string | null; token: string; email?: string
-  onJoined: (id: string) => void; onDismiss: () => void
+  onJoined: (id: string, side: Side) => void; onDismiss: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -395,12 +399,14 @@ export function JoinView({ inviteToken, token, email, onJoined, onDismiss }: {
         setBusy(true)
         setError("")
         try {
-          const membership = await api<{ negotiation_id: string }>(token, "/invites/redeem", {
+          const membership = await api<{ negotiation_id: string; side: Side }>(token, "/invites/redeem", {
             method: "POST", body: JSON.stringify({ token: inviteToken }),
           })
-          onJoined(membership.negotiation_id)
+          onJoined(membership.negotiation_id, membership.side)
         } catch (error) {
-          setError(message(error))
+          setError(error instanceof ApiError && error.status === 404
+            ? "This invitation is unavailable for this account. If you created it, sign out and open it with the other family’s account."
+            : message(error))
         } finally {
           setBusy(false)
         }

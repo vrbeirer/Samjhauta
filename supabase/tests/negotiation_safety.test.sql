@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(13);
+select plan(17);
 
 set local role authenticated;
 select throws_ok('select public.limit_negotiation_request(null)', '42501', null, 'clients cannot consume quota directly');
@@ -53,5 +53,21 @@ select is(
     null::timestamptz, 'start cannot reset the spent budget'
 );
 
+reset role;
+insert into public.negotiations (id, created_by, city, state, creation_key, run_retryable)
+values ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001',
+        'Test City', 'VENDOR_GROUNDING', '30000000-0000-0000-0000-000000000002', true);
+insert into public.negotiation_runs (negotiation_id, available_at, lease_token)
+values ('20000000-0000-0000-0000-000000000002', now() + interval '3 minutes',
+        '40000000-0000-0000-0000-000000000002');
+set local role service_role;
+select is(public.checkpoint_negotiation_run('20000000-0000-0000-0000-000000000002',
+          '40000000-0000-0000-0000-000000000001', 'unpriced', null), false, 'stale workers cannot finalize missing prices');
+select is(public.checkpoint_negotiation_run('20000000-0000-0000-0000-000000000002',
+          '40000000-0000-0000-0000-000000000002', 'unpriced', null), true, 'missing verified prices can end the run');
+select ok((select state = 'FLAGGED_GAP' and not run_retryable and outcome->'conflicting_constraints' = '["venue"]'::jsonb
+           from public.negotiations where id = '20000000-0000-0000-0000-000000000002'), 'the outcome identifies missing venue prices');
+select ok((select available_at is null and lease_token is null from public.negotiation_runs
+           where negotiation_id = '20000000-0000-0000-0000-000000000002'), 'the queue stops retrying an unpriced negotiation');
 select * from finish();
 rollback;

@@ -76,7 +76,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(token: string, path: string, options: RequestInit = {}): Promise<T> {
+export async function apiResponse(token: string, path: string, options: RequestInit = {}): Promise<Response> {
   const headers = new Headers(options.headers)
   headers.set("Authorization", `Bearer ${token}`)
   if (options.body) headers.set("Content-Type", "application/json")
@@ -86,6 +86,11 @@ export async function api<T>(token: string, path: string, options: RequestInit =
     const fallback = response.status === 422 ? "Check the form and try again." : "The request could not be completed. Try again."
     throw new ApiError(response.status, typeof data.detail === "string" ? data.detail : fallback)
   }
+  return response
+}
+
+export async function api<T>(token: string, path: string, options: RequestInit = {}): Promise<T> {
+  const response = await apiResponse(token, path, options)
   return response.status === 204 ? undefined as T : await response.json() as T
 }
 

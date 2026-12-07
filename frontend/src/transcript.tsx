@@ -137,9 +137,12 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
     try {
       const result = await api<{ negotiation_id?: string }>(token, `/negotiations/${id}/${action}`, { method: "POST" })
       if (result.negotiation_id) navigate(`/negotiations/${result.negotiation_id}`)
+      else if (action === "start") setProgress(current => ({ ...current, run_retryable: false }))
     } catch (error) {
-      setError(error instanceof ApiError && error.status === 429 && action === "attempts"
-        ? "You’ve reached today’s negotiation creation limit." : message(error))
+      setError(error instanceof ApiError && error.status === 429
+        ? action === "attempts" ? "You’ve reached today’s negotiation creation limit."
+          : "You’ve reached the hourly request limit. Try again later."
+        : message(error))
     } finally {
       setBusy(false)
     }
@@ -171,12 +174,14 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
       <a className="transcript-jump" href="#family-submissions">Compare family submissions <ArrowDown size={16} aria-hidden="true" /></a>
     </header>
     {outcome && <article className="card stack final-outcome">
-      <h2>{outcome.state === "ACCEPTED" ? "Agreed wedding plan" : "What kept the plans apart"}</h2>
+      <h2>{outcome.state === "ACCEPTED" ? "Agreed wedding plan" : rounds.length ? "What kept the plans apart" : "Venue prices unavailable"}</h2>
       {outcome.state === "ACCEPTED" ? <PlanDetails plan={outcome.outcome} /> : <>
         <p>{outcome.outcome.explanation}</p>
         <ul className="constraint-list">{outcome.outcome.conflicting_constraints.map(item => <li key={item}>{constraintLabel[item]}</li>)}</ul>
-        <p className="muted">A fresh attempt lets each side review and edit its last submission. This transcript stays available.</p>
-        <Button type="button" disabled={busy} onClick={() => void requestAction("attempts")}>{busy ? "Opening attempt…" : "Start a fresh attempt"}</Button>
+        {rounds.length ? <>
+          <p className="muted">A fresh attempt lets each side review and edit its last submission. This transcript stays available.</p>
+          <Button type="button" disabled={busy} onClick={() => void requestAction("attempts")}>{busy ? "Opening attempt…" : "Start a fresh attempt"}</Button>
+        </> : <Button type="button" variant="outline" onClick={() => navigate("/app")}>Back to your negotiations</Button>}
       </>}
     </article>}
     {rounds.length > 0 && <ol className="transcript-rounds">

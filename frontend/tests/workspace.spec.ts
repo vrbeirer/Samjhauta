@@ -108,6 +108,30 @@ test("Google sign in starts Supabase PKCE and the callback offers email fallback
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible()
 })
 
+test("duplicate signup stays on sign-in, and a pasted reset code keeps all six digits", async ({ page }) => {
+  await page.route(`${supabase}/auth/v1/signup`, route => route.fulfill({ json: {
+    id: "4aa52cbc-bc9e-4e4e-94a5-3281b680813a", email: "fixture@example.com", identities: [],
+  } }))
+  await page.route(`${supabase}/auth/v1/recover**`, route => route.fulfill({ json: {} }))
+  await page.route(`${supabase}/auth/v1/verify`, route => route.fulfill({ status: 403, json: { code: "otp_expired" } }))
+
+  await page.goto("/signup")
+  await page.getByLabel("Email address").fill("fixture@example.com")
+  await page.getByLabel("Password", { exact: true }).fill(password)
+  await page.getByRole("button", { name: "Create account", exact: true }).click()
+  await expect(page.getByRole("alert")).toContainText("already has an account")
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible()
+
+  await page.getByRole("button", { name: "Forgot password?" }).click()
+  await page.getByRole("button", { name: "Send reset code" }).click()
+  await expect(page.getByRole("status")).toContainText("a reset code is on its way")
+  await page.getByLabel("Verification code").fill(" ０１２ ３４５ ")
+  const request = page.waitForRequest(item => item.url() === `${supabase}/auth/v1/verify`)
+  await page.getByRole("button", { name: "Verify reset code" }).click()
+  expect((await request).postDataJSON()).toMatchObject({ token: "012345", type: "recovery" })
+  await expect(page.getByRole("alert")).toContainText("invalid or expired")
+})
+
 test("two verified families submit privately, watch a live negotiation, and start a fresh attempt", async ({ browser }) => {
   test.skip(!secret, "Set the local Supabase secret key for fixture cleanup")
   // Keep repeated local test runs from consuming the user's loopback rate limit.
@@ -153,7 +177,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(guest.getByRole("heading", { name: "Dulha’s side" })).toBeVisible()
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await submitSide(owner, "125000.05", "Family A hall")
-    await expect(owner.getByRole("status")).toContainText("Your submission was saved.")
+    await expect(owner.getByText("Your submission was saved.")).toBeVisible()
     await guest.getByRole("button", { name: "Refresh status" }).click()
     await expect(guest.getByText("Family A hall", { exact: true })).toHaveCount(0)
     await expect(guest.getByLabel("Maximum contribution (₹)")).toHaveValue("")
@@ -207,7 +231,8 @@ test("two verified families submit privately, watch a live negotiation, and star
     await owner.getByLabel("Email address").fill(emails[0])
     await owner.getByRole("button", { name: "Send reset code" }).click()
     await expect(owner.getByRole("heading", { name: "Enter your reset code" })).toBeVisible()
-    await owner.getByLabel("Verification code").fill(await emailCode(emails[0], "Reset your Samjhauta password"))
+    const resetCode = await emailCode(emails[0], "Reset your Samjhauta password")
+    await owner.getByLabel("Verification code").fill(`${resetCode.slice(0, 3)} ${resetCode.slice(3)}`)
     await owner.getByRole("button", { name: "Verify reset code" }).click()
     await expect(owner.getByRole("heading", { name: "Choose a new password" })).toBeVisible()
     await owner.getByLabel("New password", { exact: true }).fill(replacement)
@@ -223,14 +248,10 @@ test("two verified families submit privately, watch a live negotiation, and star
     await guest.goto(`/negotiations/${negotiationId}/shared`)
     await guest.getByRole("button", { name: "Export data" }).click()
     const fileReady = guest.waitForEvent("download")
-    await guest.getByRole("button", { name: "Download JSON" }).click()
+    await guest.getByRole("button", { name: "Download PDF" }).click()
     const file = await fileReady
-    expect(file.suggestedFilename()).toBe(`samjhauta-${negotiationId}.json`)
-    const exported = JSON.parse(await readFile(await file.path(), "utf8"))
-    expect(exported.submission.side).toBe("dulha")
-    expect(exported.rounds).toHaveLength(5)
-    expect(exported.outcome.conflicting_constraints).toEqual(["guest_count"])
-    expect(exported.rounds[0].side_reactions.dulhan).not.toHaveProperty("position")
+    expect(file.suggestedFilename()).toBe(`samjhauta-${negotiationId}.pdf`)
+    expect((await readFile(await file.path())).subarray(0, 5).toString()).toBe("%PDF-")
 
     await guest.getByRole("button", { name: "Delete negotiation" }).click()
     await guest.getByRole("button", { name: "Cancel", exact: true }).click()

@@ -75,7 +75,7 @@ async def rpc(
 
 async def vendor_grounding(
     database: httpx.AsyncClient, run: ClaimedRun
-) -> list[VenueEstimate]:
+) -> list[VenueEstimate] | None:
     functions = sorted(
         {function for item in run.submissions for function in item.functions}
     )
@@ -85,11 +85,7 @@ async def vendor_grounding(
     required = {
         function for item in run.submissions for function in item.required_functions
     }
-    if not covers_functions(estimates, required):
-        raise GroundingUnavailable(
-            "Vendor pricing is unavailable for one or more required functions."
-        )
-    return estimates
+    return estimates if covers_functions(estimates, required) else None
 
 
 ClaimResult = TypeAdapter(ClaimedRun | None)
@@ -143,6 +139,9 @@ async def process_available_run(
                 "agent.call", agent_role="vendor", round_number=1, **log_fields
             ):
                 grounding = await vendor_grounding(database, run)
+            if grounding is None:
+                await checkpoint(database, run, "unpriced")
+                return True
             if not await checkpoint(
                 database,
                 run,
