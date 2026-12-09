@@ -38,7 +38,7 @@
 .home-hero, .home-together, .home-process, .home-questions, .home-end, .home-footer {
   padding-inline: clamp(40px, 7vw, 80px);
 }
-.home-hero, .home-together, .home-process, .question-layout { display: grid; align-items: center; gap: 40px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.home-hero, .home-together { display: grid; align-items: center; gap: 40px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .home-hero { padding-block: 48px 56px; }
 .hero-copy { display: grid; justify-items: start; gap: 24px; min-width: 0; animation: enter .65s var(--ease) both; }
 .home-hero h1 { font: 600 clamp(2.5rem, 5.6vw, 4rem)/1.03 var(--display); letter-spacing: -.035em; }
@@ -61,6 +61,9 @@
 .home-cta:hover { background: var(--primary-hover); }
 .home-cta:active { transform: translateY(1px); }
 .hero-link { font-size: .875rem; font-weight: 500; }
+.hero-privacy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.hero-family-portraits { display: flex; align-items: center; padding-right: 4px; }
+.hero-family-portraits img + img { margin-left: -8px; }
 .hero-privacy { display: flex; align-items: center; gap: 8px; font-size: .8125rem; color: var(--muted); }
 .hero-privacy svg { color: var(--primary); }
 .hero-art { width: 100%; }
@@ -68,67 +71,80 @@
 .home-together, .home-process, .home-questions { padding-block: 48px; }
 .home-together, .home-questions { background: var(--surface); }
 .home-together { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
-.together-portraits {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  padding: 24px 8px;
+.together-illustration {
+  overflow: hidden;
   border: 1px solid var(--gold-foil);
   border-radius: 20px;
-  background: var(--background);
+  background: #fffdf8;
 }
-.together-portraits > .wedding-avatar { width: min(34%, 122px); height: auto; }
-.together-portraits > svg:not(.wedding-avatar) { width: 24px; color: var(--accent); }
-.home-together h2, .process-content h2, .question-layout h2, .home-end h2 {
+.together-illustration img { display: block; width: 100%; height: auto; mix-blend-mode: multiply; }
+.home-together h2, .home-process h2, .home-questions h2, .home-end h2 {
   font: 600 clamp(2rem, 4vw, 3rem)/1.1 var(--display);
   letter-spacing: -.025em;
 }
 .home-together p { margin-top: 12px; color: var(--muted); }
-.wedding-process-art {
-  display: flex;
-  min-height: 220px;
-  align-items: center;
-  justify-content: center;
+.process-intro { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; }
+.process-intro p { margin-top: 8px; color: var(--muted); }
+.process-intro img {
+  width: min(30%, 220px);
+  height: auto;
+  border: 1px solid var(--gold-foil);
+  border-radius: 14px;
+  background: #fffdf8;
+}
+.process-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.process-list li {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+}
+.process-number {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
   background: var(--gold-soft);
   color: var(--gold-ink);
-  border: 1px solid var(--gold-foil);
-  border-radius: 20px;
+  font-weight: 600;
 }
-.wedding-process-art svg { width: min(13%, 44px); height: auto; }
-.wedding-process-art .art-diya { position: static; width: min(24%, 88px); }
+.process-list h3 { margin: 0; font: 600 1.375rem/1.2 var(--display); }
+.process-list p { color: var(--muted); font-size: .875rem; }
+.process-intro { transition: opacity .65s var(--ease), transform .65s var(--ease); }
+.process-intro.can-reveal:not(.in-view) { opacity: .65; transform: translateY(8px); }
 
-.process-list { padding: 0; margin-top: 24px !important; list-style: none; }
-.process-list li, .question-layout details { margin-bottom: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-.process-list li:has(button[aria-expanded="true"]) { border-color: var(--gold-foil); background: var(--surface); }
-.process-list button, .question-layout summary {
+.questions-heading { display: grid; justify-items: center; gap: 12px; margin-bottom: 24px; text-align: center; }
+.questions-heading > svg { width: 28px; color: var(--accent); }
+.question-list { max-width: 38rem; margin-inline: auto; }
+.question-list details { border-top: 1px solid var(--border); }
+.question-list details:last-child { border-bottom: 1px solid var(--border); }
+.question-list summary {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  min-height: 48px;
-  width: 100%;
-  padding: 8px 16px;
-  text-align: start;
-  color: inherit;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  font: 500 .9375rem/1.5 var(--body);
+  min-height: 52px;
+  padding: 8px 0;
+  font-weight: 500;
   cursor: pointer;
+  list-style: none;
 }
-.process-list button:hover, .question-layout summary:hover { color: var(--primary); background: var(--surface-strong); }
-.process-list p, .question-layout details p { padding: 0 16px 16px; color: var(--muted); }
-.process-list p:not([hidden]) { animation: enter .35s var(--ease) both; }
-.process-image, .process-content { transition: opacity .65s var(--ease), transform .65s var(--ease); }
-.process-image.can-reveal:not(.in-view), .process-content.can-reveal:not(.in-view) { opacity: .55; transform: translateY(8px); }
-
-.question-layout { grid-template-columns: minmax(0, .75fr) minmax(0, 1.25fr); align-items: start; }
-.question-layout summary { list-style: none; }
-.question-layout summary::-webkit-details-marker { display: none; }
-.question-layout summary svg { transition: transform .25s var(--ease); }
-.question-layout details[open] summary svg { transform: rotate(45deg); }
+.question-list summary:hover { color: var(--primary); }
+.question-list summary::-webkit-details-marker { display: none; }
+.question-list summary svg { color: var(--primary); transition: transform .25s var(--ease); }
+.question-list details[open] summary svg { transform: rotate(45deg); }
+.question-list details p { padding: 0 24px 16px 0; color: var(--muted); }
 .home-end { display: grid; justify-items: center; gap: 16px; padding-block: 40px; text-align: center; }
 .home-footer { padding-block: 24px; font-size: .875rem; border-top: 1px solid var(--gold-foil); }
 .home-footer > a:not(.wordmark) { display: grid; align-items: center; min-height: 44px; }
@@ -145,14 +161,16 @@
   .home-frame > .mandap-crown { height: 44px; }
   .home-frame::before, .home-frame::after { inset-block: 44px 68px; width: 12px; background-size: 14px 48px; }
   .home-hero, .home-together, .home-process, .home-questions, .home-end, .home-footer { padding-inline: 24px; }
-  .home-hero, .home-together, .home-process, .question-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .home-hero, .home-together, .process-list { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .home-hero { padding-block: 24px 32px; }
   .hero-copy { gap: 16px; }
   .home-hero h1 { font-size: clamp(2.25rem, 10.5vw, 3.5rem); }
   .hero-description { font-size: .9375rem; }
   .home-together, .home-process, .home-questions, .home-end { padding-block: 32px; }
   .home-together > div:first-child { grid-row: 2; }
-  .wedding-process-art { min-height: 150px; }
+  .process-intro { align-items: center; gap: 12px; }
+  .process-intro img { width: 30%; }
+  .process-list li { padding: 16px; }
   .home-footer { gap: 8px; padding-block: 16px; }
   .home-footer .wordmark { font-size: 1.25rem; }
 }

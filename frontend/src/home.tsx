@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowRight, LockKeyhole, Minus, Plus } from "lucide-react"
-import { useEffect, useState } from "react"
+import { ArrowDown, ArrowRight, LockKeyhole, Plus } from "lucide-react"
+import { useEffect } from "react"
 import { Brand } from "./brand"
-import { Diya, Flower, MandapCrown, WeddingAvatar, WeddingScene } from "./wedding-art"
+import { Flower, MandapCrown, portraits, WeddingAvatar, WeddingScene, type Portrait } from "./wedding-art"
 import "./home.css"
 
 const steps = [
@@ -20,7 +20,6 @@ const questions = [
 ]
 
 export default function Home() {
-  const [step, setStep] = useState(0)
   useEffect(() => {
     if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return
     const observer = new IntersectionObserver(entries => {
@@ -60,16 +59,21 @@ export default function Home() {
             <a className="home-cta" href="/signup">Start a wedding plan <ArrowRight size={19} aria-hidden="true" /></a>
             <a className="hero-link" href="#how">How it works <ArrowDown size={16} aria-hidden="true" /></a>
           </div>
-          <p className="hero-privacy"><LockKeyhole size={17} aria-hidden="true" /> Your details stay private until both sides submit.</p>
+          <div className="hero-privacy-row">
+            <div className="hero-family-portraits">
+              {(Object.keys(portraits) as Portrait[]).map(portrait =>
+                <WeddingAvatar key={portrait} portrait={portrait} size={40} alt={portraits[portrait]} />)}
+            </div>
+            <p className="hero-privacy"><LockKeyhole size={17} aria-hidden="true" /> Your details stay private until both sides submit.</p>
+          </div>
         </div>
-        <WeddingScene className="hero-art" />
+        <WeddingScene className="hero-art" priority />
       </section>
 
       <section className="home-together" aria-labelledby="together-title">
-        <div className="together-portraits" aria-hidden="true">
-          <WeddingAvatar side="dulhan" outfit="emerald" size={112} />
-          <Flower />
-          <WeddingAvatar side="dulha" tone="deep" size={112} />
+        <div className="together-illustration">
+          <img src="/mandap-art/families.jpg" width={1200} height={896}
+            alt="Elders from the two families chatting over chai" loading="lazy" />
         </div>
         <div>
           <h2 id="together-title">Begin with what you share.</h2>
@@ -78,29 +82,31 @@ export default function Home() {
       </section>
 
       <section id="how" className="home-process" aria-labelledby="how-title">
-        <div className="process-image wedding-process-art" aria-hidden="true" data-reveal><Flower /><Diya /><Flower /></div>
-        <div className="process-content" data-reveal>
-          <h2 id="how-title">How it works</h2>
-          <ol className="process-list">
-            {steps.map(({ title, text }, index) => <li key={title}>
-              <button type="button" aria-expanded={step === index} aria-controls={`step-${index}`} onClick={() => setStep(index)}>
-                <span>{title}</span>
-                {step === index ? <Minus size={18} aria-hidden="true" /> : <Plus size={18} aria-hidden="true" />}
-              </button>
-              <p id={`step-${index}`} hidden={step !== index}>{text}</p>
-            </li>)}
-          </ol>
+        <div className="process-intro" data-reveal>
+          <div>
+            <h2 id="how-title">How it works</h2>
+            <p>From a private invitation to a plan both families can review.</p>
+          </div>
+          <img src="/mandap-art/notebooks.jpg" width={1200} height={896} alt="" loading="lazy" />
         </div>
+        <ol className="process-list" role="list">
+          {steps.map(({ title, text }, index) => <li key={title}>
+            <span className="process-number" aria-hidden="true">{index + 1}</span>
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </li>)}
+        </ol>
       </section>
 
       <section id="questions" className="home-questions" aria-labelledby="questions-title">
-        <div className="question-layout">
+        <div className="questions-heading">
+          <Flower />
           <h2 id="questions-title">A few things to know</h2>
-          <div>{questions.map(([question, answer]) => <details key={question}>
-            <summary>{question}<Plus size={18} aria-hidden="true" /></summary>
-            <p>{answer}</p>
-          </details>)}</div>
         </div>
+        <div className="question-list">{questions.map(([question, answer]) => <details key={question}>
+          <summary>{question}<Plus size={18} aria-hidden="true" /></summary>
+          <p>{answer}</p>
+        </details>)}</div>
       </section>
 
       <section className="home-end" aria-label="Get started">

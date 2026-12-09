@@ -1,4 +1,4 @@
-import { WeddingAvatar } from "./wedding-art"
+import { familyPortrait, WeddingAvatar } from "./wedding-art"
 import { CalendarDays, Check, IndianRupee, LockKeyhole, MapPin, UsersRound } from "lucide-react"
 import { useRef, useState, type FormEvent } from "react"
 import { ApiError, api, message, paiseFromRupees, rupees, weddingFunctions, type Negotiation, type Submission, type SubmissionInput, type WeddingFunction } from "./api"
@@ -125,7 +125,7 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft }
 export function SubmissionSummary({ submission, ownSide, name }: { submission: Submission; ownSide: boolean; name: string }) {
   return <article className="card family-card" data-side={submission.side}>
     <header className="family-card-heading">
-      <WeddingAvatar side={submission.side} size={64} />
+      <WeddingAvatar portrait={familyPortrait[submission.side]} size={64} />
       <div>
         <h3>{name}</h3>
         <p className="caption">{ownSide ? "Your family" : "Other family"}</p>

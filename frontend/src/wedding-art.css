@@ -1,32 +1,31 @@
 .wedding-scene {
   display: grid;
-  position: relative;
-  isolation: isolate;
-  place-items: center;
+  place-items: end center;
   overflow: hidden;
   min-width: 0;
-  aspect-ratio: 1.16;
-  background: var(--surface-strong);
-  color: var(--vine);
+  background: #fffdf8;
   border: 1px solid var(--gold-foil);
-  border-radius: 48% 48% 20px 20px / 34% 34% 20px 20px;
+  border-radius: 48% 48% 20px 20px / 23% 23% 20px 20px;
 }
-.art-arch {
-  position: absolute;
-  inset: 7% 9% 8%;
-  border: 1.5px solid var(--vine);
-  border-radius: 50% 50% 8px 8px / 42% 42% 8px 8px;
+.wedding-scene img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: clamp(260px, 46vw, 420px);
+  object-fit: contain;
+  object-position: center bottom;
+  mix-blend-mode: multiply;
 }
-.art-arch-inner { inset: 11% 13% 12%; border: 1px dashed var(--gold-foil); }
-.art-flowers { display: flex; position: absolute; inset: 9% 16% auto; justify-content: space-between; align-items: flex-start; }
-.art-flowers svg { width: clamp(12px, 4vw, 32px); flex-shrink: 1; color: var(--gold-foil); }
-.art-flowers svg:nth-child(even) { color: var(--blossom); transform: translateY(38%); }
-.art-flowers svg:nth-child(3) { transform: translateY(-7%); color: var(--vine); }
-.art-couple { display: flex; width: 88%; align-items: center; justify-content: center; margin-top: 15%; }
-.art-couple > svg { display: block; width: 54%; height: auto; }
-.art-couple > svg + svg { margin-left: -8%; }
-.art-diya { position: absolute; width: 10%; height: auto; inset: auto 45% 6%; color: var(--gold-ink); }
-.wedding-avatar { display: block; flex-shrink: 0; max-width: 100%; }
+.auth-art img { height: clamp(260px, 35vw, 340px); }
+.wedding-avatar {
+  display: block;
+  flex-shrink: 0;
+  max-width: 100%;
+  object-fit: cover;
+  background: #fffdf8;
+  border: 1px solid var(--gold-foil);
+  border-radius: 50%;
+}
 .wedding-status { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 80px; padding: 12px; color: var(--muted); }
 .wedding-status svg { width: 30px; color: var(--accent); }
 .workspace-motif { width: 28px; color: var(--accent); }

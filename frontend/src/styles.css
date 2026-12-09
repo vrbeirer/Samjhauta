@@ -171,8 +171,6 @@ textarea.control { resize: vertical; }
 .workspace-nav a:hover { color: var(--primary); background: var(--surface); }
 .workspace-nav a[aria-current="page"] { color: var(--primary); background: var(--surface); text-decoration: underline; text-underline-offset: .25em; }
 .profile-preview { display: flex; align-items: center; gap: 1rem; overflow-wrap: anywhere; }
-.profile-preview svg, .family-card-heading svg { flex: none; }
-.avatar-options { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .round-costs summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--primary); font-weight: 600; }
 .round-costs[open] summary { margin-bottom: .5rem; }
 
