@@ -3,12 +3,12 @@
   align-items: center;
   gap: .5rem;
   width: fit-content;
-  color: var(--brand-ink, #642d43);
-  font: 640 1.63rem/1 "Fraunces Variable", Georgia, serif;
+  color: var(--brand-ink, var(--primary));
+  font: 600 1.63rem/1 var(--display);
   letter-spacing: -.055em;
   text-decoration: none;
 }
-.wordmark-period { color: var(--brand-dot, #a34520); }
+.wordmark-period { color: var(--brand-dot, var(--gold-ink)); }
 .brand-mark {
   display: inline-block;
   flex: none;

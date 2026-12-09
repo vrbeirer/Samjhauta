@@ -59,7 +59,7 @@ export function Profile({ client, session, onSignOut }: { client: SupabaseClient
             <option value="warm">Warm</option><option value="light">Light</option><option value="deep">Deep</option>
           </select></label>
           <label>Outfit<select className="control" value={profile.outfit} onChange={event => setProfile({ ...profile, outfit: event.target.value as OutfitColor })}>
-            <option value="maroon">Maroon</option><option value="rose">Rose</option><option value="ivory">Ivory</option>
+            <option value="maroon">Maroon</option><option value="rose">Rose</option><option value="ivory">Ivory</option><option value="emerald">Emerald</option>
           </select></label>
         </div>
         <Button type="submit" disabled={busy}>Save profile</Button>

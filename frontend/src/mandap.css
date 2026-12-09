@@ -1,0 +1,92 @@
+:root {
+  --display: "Playfair Variable", Georgia, serif;
+  --body: "Poppins", system-ui, sans-serif;
+  --canvas: #d8e4da;
+  --background: #fcf9f2;
+  --card: #fffdf8;
+  --foreground: #191c1b;
+  --muted: #404945;
+  --surface: #eef3ec;
+  --surface-strong: #e3ece4;
+  --primary: #1b4d3e;
+  --primary-foreground: #fff;
+  --primary-hover: #2b6654;
+  --accent: #ad7b28;
+  --gold-foil: #d4a243;
+  --gold-soft: #f6e7be;
+  --gold-ink: #7d570c;
+  --vine: #6d8b74;
+  --blossom: #a03f32;
+  --border: #c9d3ca;
+  --control-border: #707974;
+  --ring: #1b4d3e;
+  --error: #93000a;
+  --error-surface: #ffdad6;
+  --wallpaper-opacity: .75;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --canvas: #101915;
+  --background: #151c18;
+  --card: #1d2520;
+  --foreground: #e5e8df;
+  --muted: #c0c9c3;
+  --surface: #26342b;
+  --surface-strong: #314238;
+  --primary: #9ed1bd;
+  --primary-foreground: #00382a;
+  --primary-hover: #b8e4d3;
+  --accent: #e1b86b;
+  --gold-foil: #a67f43;
+  --gold-soft: #3f321b;
+  --gold-ink: #f1be6c;
+  --vine: #9abc9f;
+  --blossom: #ffb4a8;
+  --border: #405548;
+  --control-border: #8a938e;
+  --ring: #9ed1bd;
+  --error: #ffb4ab;
+  --error-surface: #4a2624;
+  --wallpaper-opacity: .11;
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  min-width: 0;
+  background: var(--canvas);
+  color: var(--foreground);
+  font-family: var(--body);
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: url("/mandap-wallpaper.svg") repeat;
+  opacity: var(--wallpaper-opacity);
+  pointer-events: none;
+}
+#root { position: relative; z-index: 1; min-height: 100vh; }
+::selection { color: var(--gold-ink); background: var(--gold-soft); }
+
+.mandap-frame {
+  position: relative;
+  background: var(--background);
+  border: 1px solid var(--gold-foil);
+  border-radius: 24px;
+  box-shadow: 0 12px 32px #19382913;
+}
+.mandap-crown {
+  display: block;
+  width: 100%;
+  height: 48px;
+  color: var(--vine);
+  pointer-events: none;
+}
+.mandap-crown path { stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.mandap-crown path:nth-child(2) { stroke: var(--gold-foil); stroke-width: 1; }
+.mandap-crown circle { fill: var(--blossom); }
+.mandap-crown circle:nth-of-type(odd) { fill: var(--gold-foil); }

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+<defs>
+          <g id="chameli-blossom">
+            <ellipse cx="0" cy="-9" rx="3.8" ry="6.5" transform="rotate(0)"></ellipse>
+            <ellipse cx="0" cy="-9" rx="3.8" ry="6.5" transform="rotate(72)"></ellipse>
+            <ellipse cx="0" cy="-9" rx="3.8" ry="6.5" transform="rotate(144)"></ellipse>
+            <ellipse cx="0" cy="-9" rx="3.8" ry="6.5" transform="rotate(216)"></ellipse>
+            <ellipse cx="0" cy="-9" rx="3.8" ry="6.5" transform="rotate(288)"></ellipse>
+            <circle cx="0" cy="0" r="2.2" opacity="0.8"></circle>
+          </g>
+          <g id="leaf-sprig">
+            <path d="M0 0 Q6 -8 2 -16 Q-4 -8 0 0 Z"></path>
+            <path d="M0 -4 Q10 -10 14 -4 Q8 0 0 -4 Z" opacity="0.85"></path>
+            <path d="M0 -4 Q-10 -10 -14 -4 Q-8 0 0 -4 Z" opacity="0.85"></path>
+          </g>
+          <pattern id="sage-floral-damask" width="160" height="160" patternUnits="userSpaceOnUse">
+            <path d="M0 40 Q40 20 80 55 T160 40" stroke="#fffdf8" stroke-width="1.2" fill="none" opacity="0.35"></path>
+            <path d="M20 160 Q55 110 105 125 T150 60" stroke="#fffdf8" stroke-width="1.2" fill="none" opacity="0.3"></path>
+            <use href="#chameli-blossom" x="42" y="38" fill="#fffdf8" opacity="0.55"></use>
+            <use href="#chameli-blossom" x="122" y="88" fill="#fffdf8" opacity="0.5" transform="rotate(24 122 88) scale(0.9)"></use>
+            <use href="#chameli-blossom" x="52" y="124" fill="#fffdf8" opacity="0.45" transform="rotate(-18 52 124) scale(0.85)"></use>
+            <use href="#chameli-blossom" x="128" y="24" fill="#fffdf8" opacity="0.4" transform="rotate(15 128 24) scale(0.65)"></use>
+            <use href="#leaf-sprig" x="82" y="54" fill="#fffdf8" opacity="0.4" transform="rotate(35 82 54)"></use>
+            <use href="#leaf-sprig" x="22" y="92" fill="#fffdf8" opacity="0.38" transform="rotate(-28 22 92) scale(0.85)"></use>
+            <use href="#leaf-sprig" x="108" y="138" fill="#fffdf8" opacity="0.4" transform="rotate(42 108 138) scale(0.9)"></use>
+            <use href="#leaf-sprig" x="148" y="128" fill="#fffdf8" opacity="0.35" transform="rotate(-40 148 128) scale(0.75)"></use>
+          </pattern>
+        </defs>
+<rect width="160" height="160" fill="url(#sage-floral-damask)"/>
+</svg>

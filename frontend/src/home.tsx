@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowRight, LockKeyhole, Minus, Plus } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Brand } from "./brand"
-import { Diya, Flower, WeddingScene } from "./wedding-art"
+import { Diya, Flower, MandapCrown, WeddingAvatar, WeddingScene } from "./wedding-art"
 import "./home.css"
 
 const steps = [
@@ -50,8 +50,9 @@ export default function Home() {
         </nav>
       </div>
     </header>
-    <main id="main">
-      <section className="home-width home-hero" aria-labelledby="home-title">
+    <main id="main" className="home-width home-frame mandap-frame">
+      <MandapCrown />
+      <section className="home-hero" aria-labelledby="home-title">
         <div className="hero-copy">
           <h1 id="home-title">Two families.<br /><span>One wedding.</span></h1>
           <p className="hero-description">Decide what matters to your family, hear the other side, and find a wedding plan you can both say yes to.</p>
@@ -64,7 +65,19 @@ export default function Home() {
         <WeddingScene className="hero-art" />
       </section>
 
-      <section id="how" className="home-width home-process" aria-labelledby="how-title">
+      <section className="home-together" aria-labelledby="together-title">
+        <div className="together-portraits" aria-hidden="true">
+          <WeddingAvatar side="dulhan" outfit="emerald" size={112} />
+          <Flower />
+          <WeddingAvatar side="dulha" tone="deep" size={112} />
+        </div>
+        <div>
+          <h2 id="together-title">Begin with what you share.</h2>
+          <p>See where your families agree on the celebration and what you still need to decide together.</p>
+        </div>
+      </section>
+
+      <section id="how" className="home-process" aria-labelledby="how-title">
         <div className="process-image wedding-process-art" aria-hidden="true" data-reveal><Flower /><Diya /><Flower /></div>
         <div className="process-content" data-reveal>
           <h2 id="how-title">How it works</h2>
@@ -81,7 +94,7 @@ export default function Home() {
       </section>
 
       <section id="questions" className="home-questions" aria-labelledby="questions-title">
-        <div className="home-width question-layout">
+        <div className="question-layout">
           <h2 id="questions-title">A few things to know</h2>
           <div>{questions.map(([question, answer]) => <details key={question}>
             <summary>{question}<Plus size={18} aria-hidden="true" /></summary>
@@ -91,11 +104,10 @@ export default function Home() {
       </section>
 
       <section className="home-end" aria-label="Get started">
-        <span className="brand-mark" aria-hidden="true" />
         <h2>Ready to plan together?</h2>
         <a className="home-cta" href="/signup">Start a wedding plan <ArrowRight size={19} aria-hidden="true" /></a>
       </section>
+      <footer className="home-footer"><Brand /><a href="/signin">Sign in</a></footer>
     </main>
-    <footer className="home-width home-footer"><Brand /><a href="/signin">Sign in</a></footer>
   </div>
 }

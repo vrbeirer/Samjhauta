@@ -1,15 +1,37 @@
-.wedding-scene { display: grid; position: relative; isolation: isolate; place-items: center; overflow: hidden; min-width: 0; aspect-ratio: 1.16; color: #a54c5d; background: #f2d2bf; border-radius: 48% 48% 14px 14px / 36% 36% 14px 14px; }
-.art-arch { position: absolute; inset: 7% 10% 9%; border: 2px solid #b57559; border-radius: 50% 50% 8px 8px / 43% 43% 8px 8px; }
-.art-arch-inner { inset: 11% 14% 13%; border-style: dashed; border-width: 1px; }
-.art-flowers { display: flex; position: absolute; inset: 10% 18% auto; justify-content: space-between; align-items: flex-start; }
-.art-flowers svg { width: clamp(16px, 5vw, 40px); flex-shrink: 1; color: #ba624e; }
-.art-flowers svg:nth-child(even) { color: #d88b49; transform: translateY(34%); }
-.art-flowers svg:nth-child(3) { transform: translateY(-11%); color: #923951; }
-.art-couple { display: flex; width: 79%; align-items: center; justify-content: center; margin-top: 10%; }
-.art-couple > svg { display: block; width: 52%; height: auto; }
-.art-couple > svg + svg { margin-left: -4%; }
-.art-diya { position: absolute; width: 11%; height: auto; inset: auto 44.5% 6%; color: #683344; }
+.wedding-scene {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  place-items: center;
+  overflow: hidden;
+  min-width: 0;
+  aspect-ratio: 1.16;
+  background: var(--surface-strong);
+  color: var(--vine);
+  border: 1px solid var(--gold-foil);
+  border-radius: 48% 48% 20px 20px / 34% 34% 20px 20px;
+}
+.art-arch {
+  position: absolute;
+  inset: 7% 9% 8%;
+  border: 1.5px solid var(--vine);
+  border-radius: 50% 50% 8px 8px / 42% 42% 8px 8px;
+}
+.art-arch-inner { inset: 11% 13% 12%; border: 1px dashed var(--gold-foil); }
+.art-flowers { display: flex; position: absolute; inset: 9% 16% auto; justify-content: space-between; align-items: flex-start; }
+.art-flowers svg { width: clamp(12px, 4vw, 32px); flex-shrink: 1; color: var(--gold-foil); }
+.art-flowers svg:nth-child(even) { color: var(--blossom); transform: translateY(38%); }
+.art-flowers svg:nth-child(3) { transform: translateY(-7%); color: var(--vine); }
+.art-couple { display: flex; width: 88%; align-items: center; justify-content: center; margin-top: 15%; }
+.art-couple > svg { display: block; width: 54%; height: auto; }
+.art-couple > svg + svg { margin-left: -8%; }
+.art-diya { position: absolute; width: 10%; height: auto; inset: auto 45% 6%; color: var(--gold-ink); }
 .wedding-avatar { display: block; flex-shrink: 0; max-width: 100%; }
-.wedding-status { display: flex; align-items: center; justify-content: center; gap: .7rem; min-height: 5rem; padding: .75rem; color: var(--muted, #65535a); }
-.wedding-status svg { width: 30px; color: #ac5060; }
-@media (prefers-reduced-motion: no-preference) { .wedding-status svg { animation: art-turn 5s linear infinite; } @keyframes art-turn { to { transform: rotate(360deg); } } }
+.wedding-status { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 80px; padding: 12px; color: var(--muted); }
+.wedding-status svg { width: 30px; color: var(--accent); }
+.workspace-motif { width: 28px; color: var(--accent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .wedding-status svg { animation: art-turn 5s linear infinite; }
+  @keyframes art-turn { to { transform: rotate(360deg); } }
+}

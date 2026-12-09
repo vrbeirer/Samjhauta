@@ -2,7 +2,7 @@ import type { Side } from "./api"
 import "./wedding-art.css"
 
 export const skinTones = { warm: "#c48058", light: "#e6a477", deep: "#8e513d" } as const
-export const outfitColors = { maroon: "#793647", rose: "#a74b61", ivory: "#f0d19c" } as const
+export const outfitColors = { maroon: "#793647", rose: "#a74b61", ivory: "#f0d19c", emerald: "#275e4c" } as const
 export type SkinTone = keyof typeof skinTones
 export type OutfitColor = keyof typeof outfitColors
 
@@ -19,13 +19,15 @@ export function Diya() {
   </svg>
 }
 
-export function WeddingAvatar({ side, tone = "warm", outfit, size = 100 }: { side: Side; tone?: SkinTone; outfit?: OutfitColor; size?: number }) {
+export function WeddingAvatar({ side, tone = "warm", outfit, size = 100, medallion = true }: { side: Side; tone?: SkinTone; outfit?: OutfitColor; size?: number; medallion?: boolean }) {
   const skin = skinTones[tone]
   const fabric = outfitColors[outfit ?? (side === "dulhan" ? "maroon" : "ivory")]
   const bride = side === "dulhan"
   return <svg className={`wedding-avatar avatar-${side}`} width={size} height={size} viewBox="0 0 160 160" aria-hidden="true">
-    <circle cx="80" cy="80" r="77" fill={bride ? "#e6a999" : "#f0c783"} />
-    <circle cx="80" cy="80" r="69" fill="none" stroke="#fff1cd" strokeDasharray="2 5" strokeWidth="1.8" />
+    {medallion && <>
+      <circle cx="80" cy="80" r="77" fill={bride ? "#e3ece4" : "#f6e7be"} />
+      <circle cx="80" cy="80" r="69" fill="none" stroke="#b3833c" strokeDasharray="2 5" strokeWidth="1.8" />
+    </>}
     {bride ? <>
       <path d="M25 133Q27 29 55 18q25-15 52 1 28 14 30 114Z" fill={fabric} />
       <path d="M29 131Q36 31 60 21q24-12 46 4 22 17 27 107" fill="none" stroke="#e5ae58" strokeWidth="4" />
@@ -59,9 +61,23 @@ export function WeddingScene({ className = "" }: { className?: string }) {
   return <div className={`wedding-scene ${className}`} role="img" aria-label="Illustrated bride in a lehenga and groom in a sherwani under a flowered mandap">
     <div className="art-arch" /><div className="art-arch art-arch-inner" />
     <div className="art-flowers"><Flower /><Flower /><Flower /><Flower /><Flower /></div>
-    <div className="art-couple"><WeddingAvatar side="dulhan" size={180} /><WeddingAvatar side="dulha" tone="deep" size={180} /></div>
+    <div className="art-couple"><WeddingAvatar side="dulhan" outfit="emerald" size={180} medallion={false} /><WeddingAvatar side="dulha" tone="deep" size={180} medallion={false} /></div>
     <Diya />
   </div>
+}
+
+export function MandapCrown() {
+  return <svg className="mandap-crown" viewBox="0 0 1120 96" fill="none" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 94C160 88 340 44 560 10C780 44 960 88 1120 94" />
+    <path d="M0 86C160 80 340 38 560 4C780 38 960 80 1120 86" strokeDasharray="4 5" />
+    <circle cx="560" cy="10" r="6" />
+    <circle cx="420" cy="34" r="4.5" />
+    <circle cx="700" cy="34" r="4.5" />
+    <circle cx="280" cy="62" r="4.5" />
+    <circle cx="840" cy="62" r="4.5" />
+    <circle cx="140" cy="84" r="4" />
+    <circle cx="980" cy="84" r="4" />
+  </svg>
 }
 
 export function WeddingStatus({ label }: { label: string }) {

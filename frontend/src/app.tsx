@@ -6,7 +6,7 @@ import { AuthSuccess, AuthView, resetKey } from "./auth"
 import { Brand } from "./brand"
 import { Profile, readProfile } from "./profile"
 import { Button, ErrorMessage } from "./ui"
-import { Flower, WeddingStatus } from "./wedding-art"
+import { Flower, MandapCrown, WeddingStatus } from "./wedding-art"
 import "./styles.css"
 
 const inviteKey = "samjhauta.pending-invitation"
@@ -151,7 +151,8 @@ export default function App() {
         </div>
       </div>
     </header>
-    <main id="main" className="page">
+    <main id="main" className="page mandap-frame">
+      <MandapCrown />
       {!client ? <section className="card stack">
         <Flower className="workspace-motif" /><h1>Samjhauta is unavailable</h1><p className="muted">Please try signing in again shortly.</p>
       </section> : session === undefined ?
