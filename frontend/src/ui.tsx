@@ -3,6 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { clsx, type ClassValue } from "clsx"
 import type { ComponentProps } from "react"
 import { twMerge } from "tailwind-merge"
+import { Flower } from "./wedding-art"
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -24,5 +25,5 @@ export function Input({ className, ...props }: ComponentProps<"input">) {
 }
 
 export function ErrorMessage({ error }: { error: string }) {
-  return error ? <p className="notice notice-error" role="alert">{error}</p> : null
+  return error ? <p className="notice notice-error" role="alert"><Flower />{error}</p> : null
 }

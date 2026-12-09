@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(17);
+select plan(19);
 
 set local role authenticated;
 select throws_ok('select public.limit_negotiation_request(null)', '42501', null, 'clients cannot consume quota directly');
@@ -15,9 +15,9 @@ values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-0000000
         'Pune', 'NEGOTIATING', '30000000-0000-0000-0000-000000000001', true);
 insert into public.negotiation_members (negotiation_id, side, user_id)
 values ('20000000-0000-0000-0000-000000000001', 'dulhan', '10000000-0000-0000-0000-000000000001');
-insert into public.negotiation_runs (negotiation_id, available_at, lease_token, model_attempts)
+insert into public.negotiation_runs (negotiation_id, available_at, lease_token, model_attempts, round_model_attempts)
 values ('20000000-0000-0000-0000-000000000001', now() + interval '3 minutes',
-        '40000000-0000-0000-0000-000000000001', 63);
+        '40000000-0000-0000-0000-000000000001', 63, 11);
 
 set local role service_role;
 select lives_ok($test$
@@ -43,15 +43,19 @@ select is(public.reserve_negotiation_model_attempt('20000000-0000-0000-0000-0000
           '40000000-0000-0000-0000-000000000001'), true, 'the cap permits the final attempt');
 select is(public.reserve_negotiation_model_attempt('20000000-0000-0000-0000-000000000001',
           '40000000-0000-0000-0000-000000000001'), false, 'the next attempt exhausts the budget');
-select is((select run_budget_exhausted and not run_retryable from public.negotiations
+select is((select run_budget_exhausted and run_retryable from public.negotiations
            where id = '20000000-0000-0000-0000-000000000001'), true,
-          'members can distinguish exhaustion from a retryable failure');
-select is(
-    (select available_at from public.negotiation_runs where id = (
-        public.start_negotiation('20000000-0000-0000-0000-000000000001',
-                                 '10000000-0000-0000-0000-000000000001') ->> 'run_id')::uuid),
-    null::timestamptz, 'start cannot reset the spent budget'
-);
+          'members can resume after provider infrastructure exhaustion');
+select lives_ok($test$
+    select public.start_negotiation('20000000-0000-0000-0000-000000000001',
+                                    '10000000-0000-0000-0000-000000000001')
+$test$, 'a member can resume the paused negotiation');
+select is((select round_model_attempts from public.negotiation_runs
+           where negotiation_id = '20000000-0000-0000-0000-000000000001'),
+          0, 'resume resets the per-round cap');
+select is((select model_attempts from public.negotiation_runs
+           where negotiation_id = '20000000-0000-0000-0000-000000000001'),
+          64, 'resume preserves the lifetime audit count');
 
 reset role;
 insert into public.negotiations (id, created_by, city, state, creation_key, run_retryable)

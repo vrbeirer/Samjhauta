@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from typing import Annotated, Self, TypeVar
+from typing import Annotated, Literal, Self, TypeVar
 from uuid import UUID
 
 import httpx
@@ -17,7 +17,6 @@ from backend.agents.mediator import MAX_ROUNDS, mediate_round
 from backend.agents.routing import (
     AgentUnavailable,
     ContentBlocked,
-    InvalidAgentOutput,
     LLMRouter,
     ModelBudgetUnavailable,
 )
@@ -50,12 +49,13 @@ class ClaimedRun(BaseModel):
     submissions: Annotated[list[SideSubmission], Field(min_length=2, max_length=2)]
     grounding: list[VenueEstimate] | None
     rounds: list[NegotiationRound]
+    round_limit: Literal[4, 5] = MAX_ROUNDS
 
     @model_validator(mode="after")
     def validate_checkpoint(self) -> Self:
         if {item.side for item in self.submissions} != {"dulhan", "dulha"}:
             raise ValueError("A run must have a submission from each side.")
-        if len(self.rounds) >= MAX_ROUNDS or any(
+        if len(self.rounds) >= self.round_limit or any(
             item.round_number != index
             for index, item in enumerate(self.rounds, start=1)
         ):
@@ -155,7 +155,12 @@ async def process_available_run(
             ):
                 async with asyncio.timeout(STEP_TIMEOUT_SECONDS):
                     completed = await mediate_round(
-                        router, run.city, submissions, grounding, history
+                        router,
+                        run.city,
+                        submissions,
+                        grounding,
+                        history,
+                        run.round_limit,
                     )
                 if not await checkpoint(
                     database, run, "round", completed.model_dump(mode="json")
@@ -180,9 +185,10 @@ async def process_available_run(
             await checkpoint(database, run, "retry")
     except ModelBudgetUnavailable:
         logger.warning("negotiation_model_budget_unavailable", extra=log_fields)
+    except AgentUnavailable:
+        logger.warning("negotiation_providers_unavailable", extra=log_fields)
+        await checkpoint(database, run, "provider_unavailable")
     except (
-        AgentUnavailable,
-        InvalidAgentOutput,
         GroundingUnavailable,
         ValidationError,
         TimeoutError,

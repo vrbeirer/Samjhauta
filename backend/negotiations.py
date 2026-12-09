@@ -121,6 +121,7 @@ class NegotiationDetail(Negotiation):
     run_retryable: bool = False
     run_budget_exhausted: bool = False
     venue_reference: VenueReference | None = None
+    member_names: dict[Side, str] = Field(default_factory=dict)
 
 
 class StartedNegotiation(BaseModel):
@@ -131,6 +132,10 @@ class StartedNegotiation(BaseModel):
 class InviteToken(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class InviteRedemption(InviteToken):
+    display_name: str | None = Field(default=None, max_length=80)
 
 
 class InviteMembership(BaseModel):
@@ -177,6 +182,7 @@ class NegotiationSummary(BaseModel):
     state: State
     side: Side
     host_name: str | None = None
+    member_names: dict[Side, str] = Field(default_factory=dict)
 
 
 class NegotiationPage(BaseModel):
@@ -390,6 +396,45 @@ async def start_negotiation(
     return started
 
 
+def clean_display_name(value: str | None) -> str | None:
+    if value is None:
+        return None
+    name = " ".join(unicodedata.normalize("NFKC", value).split())
+    if (
+        not 1 <= len(name) <= 80
+        or not any(char.isalpha() for char in name)
+        or any(
+            unicodedata.category(char)[0] not in "LM" and char not in " .'-’"
+            for char in name
+        )
+    ):
+        raise HTTPException(422, "Enter a valid display name.")
+    return name
+
+
+MemberNames = TypeAdapter(dict[UUID, dict[Side, str]])
+
+
+async def read_member_names(
+    client: httpx.AsyncClient, user_id: UUID, ids: list[UUID]
+) -> dict[UUID, dict[Side, str]]:
+    if not ids:
+        return {}
+    try:
+        response = await negotiation_write(
+            client,
+            "negotiation_member_names",
+            {
+                "p_user_id": str(user_id),
+                "p_ids": [str(id_) for id_ in ids],
+            },
+        )
+        return MemberNames.validate_json(response.content)
+    except (HTTPException, ValidationError):
+        logger.warning("negotiation_member_names_unavailable")
+        return {}
+
+
 @router.post(
     "", status_code=201, responses={200: {"description": "Existing negotiation"}}
 )
@@ -401,18 +446,7 @@ async def create_negotiation(
     response: Response,
 ) -> CreatedNegotiation:
     city = " ".join(unicodedata.normalize("NFKC", body.city).split())
-    host_name = None
-    if body.host_name is not None:
-        host_name = " ".join(unicodedata.normalize("NFKC", body.host_name).split())
-        if (
-            not 1 <= len(host_name) <= 80
-            or not any(char.isalpha() for char in host_name)
-            or any(
-                unicodedata.category(char)[0] not in "LM" and char not in " .'-’"
-                for char in host_name
-            )
-        ):
-            raise HTTPException(422, "Enter a valid name for your invitation.")
+    host_name = clean_display_name(body.host_name)
     blocked_field = "city"
     hits = blocked_filters(city)
     if not hits and host_name:
@@ -527,15 +561,21 @@ async def preview_invite(
 
 @invites_router.post("/redeem")
 async def redeem_invite(
-    body: InviteToken, user: VerifiedUser, client: Client, response: Response
+    body: InviteRedemption, user: VerifiedUser, client: Client, response: Response
 ) -> InviteMembership:
+    name = clean_display_name(body.display_name)
+    if name and (hits := blocked_filters(name)):
+        for hit in hits:
+            trace_filter(hit, "input", field="display_name")
+        raise HTTPException(422, "Enter a name suitable for your invitation.")
     try:
         result = await negotiation_write(
             client,
-            "redeem_negotiation_invite",
+            "redeem_named_negotiation_invite" if name else "redeem_negotiation_invite",
             {
                 "p_digest": hashlib.sha256(body.token.encode()).hexdigest(),
                 "p_user_id": str(user.id),
+                **({"p_display_name": name} if name else {}),
             },
         )
         membership = InviteMembership.model_validate_json(result.content)
@@ -626,6 +666,11 @@ async def list_negotiations(
             502, "Negotiation service returned an invalid response."
         ) from error
     response.headers["Cache-Control"] = "no-store"
+    names = await read_member_names(
+        client, _user.id, [item.id for item in items[:limit]]
+    )
+    for item in items[:limit]:
+        item.member_names = names.get(item.id, {})
     return NegotiationPage(
         items=items[:limit],
         next_cursor=items[limit - 1].id if len(items) > limit else None,
@@ -677,6 +722,9 @@ async def get_negotiation(
         raise HTTPException(
             502, "Negotiation service returned an invalid response."
         ) from error
+    detail.member_names = (
+        await read_member_names(client, _user.id, [negotiation_id])
+    ).get(negotiation_id, {})
     response.headers["Cache-Control"] = "no-store"
     return detail
 
@@ -817,6 +865,9 @@ async def export_negotiation(
                 document.rounds,
                 document.outcome,
                 row.get("host_name"),
+                (await read_member_names(client, user.id, [negotiation_id])).get(
+                    negotiation_id
+                ),
             )
             if extension == "pdf"
             else document.model_dump_json(

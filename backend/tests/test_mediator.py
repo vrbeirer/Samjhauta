@@ -37,16 +37,14 @@ def anyio_backend():
         (90_000, 80, 60_000, 0, "ACCEPTED", None),
         (90_000, 90, 60_000, 0, None, None),
         (90_000, 80, 40_000, 0, None, None),
-        (110_000, 80, 60_000, 4, "FLAGGED_GAP", None),
-        (90_000, 80, 60_000, 5, None, None),
+        (110_000, 80, 60_000, 3, "FLAGGED_GAP", None),
+        (90_000, 80, 60_000, 4, None, None),
         (90_000, 80, 60_000, 0, None, 1),
-        (90_000, 80, 60_000, 0, None, 2),
-        (90_000, 80, 60_000, 0, None, 4),
         (90_000, 80, 60_000, 1, "ACCEPTED", None),
         (110_000, 80, 60_000, 1, None, None),
     ],
 )
-async def test_round_checks_hard_limits_and_stops_at_five(
+async def test_round_checks_hard_limits_and_stops_at_four(
     price_low, guest_count, budget_paise, history_length, state, blocked_call
 ):
     now = datetime.now(UTC)
@@ -82,19 +80,14 @@ async def test_round_checks_hard_limits_and_stops_at_five(
     note = MediatorNote(note="Both sides considered the proposal.")
     gap = GapReport(
         conflicting_constraints=["venue"],
-        explanation="The quote exceeds the plan allocation.",
+        explanation="Review available venue prices.",
     )
     router = AsyncMock()
-    responses = [
-        MediatorProposal(plan=plan),
-        reaction,
-        reaction,
-        note,
-        gap,
+    router.run.side_effect = [
+        OutOfScope(["scope_guard"], "output")
+        if blocked_call
+        else MediatorProposal(plan=plan)
     ]
-    if blocked_call is not None:
-        responses[blocked_call - 1] = OutOfScope(["scope_guard"], "output")
-    router.run.side_effect = responses
     history = [
         NegotiationRound(
             round_number=index,
@@ -121,7 +114,7 @@ async def test_round_checks_hard_limits_and_stops_at_five(
                 update={"venue_type": "Terrace", "cost_basis": "venue_rental"}
             ),
         ]
-    if history_length == 5:
+    if history_length == 4:
         with pytest.raises(ValueError, match="round limit"):
             await mediate_round(router, "Pune", submissions, grounding, history)
         router.run.assert_not_awaited()
@@ -136,18 +129,72 @@ async def test_round_checks_hard_limits_and_stops_at_five(
     result = await mediate_round(router, "Pune", submissions, grounding, history)
     assert result.round_number == history_length + 1
     assert result.terminal_state == state
-    expected_roles = ["mediator", "dulha", "dulhan", "mediator"]
-    if state == "FLAGGED_GAP":
-        expected_roles.append("mediator")
-    assert [call.args[0] for call in router.run.await_args_list] == expected_roles
+    assert [call.args[0] for call in router.run.await_args_list] == ["mediator"]
     expected_plan = plan
     if venue_switch:
         expected_plan = plan.model_copy(update={"cost_basis": "venue_rental"})
-        estimates = router.run.await_args_list[1].args[2]["vendor_estimates"]
-        assert [quote["venue_type"] for quote in estimates] == ["Terrace"]
     assert (
         result.outcome
         == {"ACCEPTED": expected_plan, "FLAGGED_GAP": gap, None: None}[state]
     )
     if guest_count > position.guest_count or budget_paise < 50_000:
         assert all(not item.accepted for item in result.side_reactions.values())
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "dulha_budget,dulhan_budget,accepted",
+    [
+        (50_000_000, 50_000_000, (True, True)),
+        (25_000_000, 30_000_000, (False, False)),
+        (25_000_000, 50_000_000, (False, True)),
+        (29_000_000, 29_000_000, (True, True)),
+    ],
+)
+async def test_mumbai_budget_respects_both_caps(dulha_budget, dulhan_budget, accepted):
+    now = datetime.now(UTC)
+    functions = ["engagement", "sangeet", "wedding", "reception"]
+    submissions = {
+        side: SideSubmission(
+            side=side,
+            budget_paise=budget,
+            minimum_guest_count=190,
+            guest_count=210,
+            functions=functions,
+            required_functions=functions,
+            venue_preference="Banquet hall",
+            flexibility_notes=None,
+            submitted_at=now,
+        )
+        for side, budget in (("dulha", dulha_budget), ("dulhan", dulhan_budget))
+    }
+    plan = Plan(
+        allocations_paise=dict.fromkeys(functions, 14_500_000),
+        total_paise=58_000_000,
+        dulha_contribution_paise=50_000_000,
+        dulhan_contribution_paise=8_000_000,
+        venue_type="Banquet hall",
+        guest_count=200,
+    )
+    router = AsyncMock()
+    router.run.return_value = MediatorProposal(plan=plan)
+    quotes = [
+        VenueEstimate(
+            function=event,
+            venue_type="Banquet hall",
+            cost_basis="venue_rental",
+            estimated_cost_range_paise=(14_500_000, 14_500_000),
+            source_updated_at=now,
+        )
+        for event in functions
+    ]
+    result = await mediate_round(router, "Mumbai", submissions, quotes, [])
+    assert (
+        result.proposal.dulha_contribution_paise
+        == result.proposal.dulhan_contribution_paise
+        == 29_000_000
+    )
+    assert (
+        tuple(result.side_reactions[side].accepted for side in submissions) == accepted
+    )
+    assert (result.terminal_state == "ACCEPTED") is all(accepted)

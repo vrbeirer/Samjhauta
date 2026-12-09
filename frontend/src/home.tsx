@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowRight, LockKeyhole, Minus, Plus } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Brand } from "./brand"
+import { Diya, Flower, WeddingScene } from "./wedding-art"
 import "./home.css"
 
 const steps = [
@@ -14,11 +15,9 @@ const questions = [
   ["How does the other family join?", "Send them the private invitation link from your workspace. They’ll need to sign in or verify their email before they can use it."],
   ["What can we plan here?", "Choose one city and plan for the engagement, sangeet, wedding, or reception. Set a guest range, a venue preference, and a contribution limit for your side."],
   ["Can I edit my answers?", "Yes. You can update your answers until the second submission is saved."],
-  ["How are venue costs checked?", "Samjhauta uses published venue tariffs where available. If there’s no usable quote, the price check can be retried."],
+  ["How are venue costs checked?", "Samjhauta uses published venue tariffs where available. If a full quote is missing, both families can compare the terms they submitted."],
   ["What if the two sides can’t agree?", "Samjhauta looks for a fit within the limits you both set. When it can’t find one, it records which constraints are still unresolved."],
 ]
-
-const promise = ["Make room for both families.", "Keep the wedding at the centre."]
 
 export default function Home() {
   const [step, setStep] = useState(0)
@@ -54,7 +53,6 @@ export default function Home() {
     <main id="main">
       <section className="home-width home-hero" aria-labelledby="home-title">
         <div className="hero-copy">
-          <p className="hero-context"><span aria-hidden="true" /> Wedding planning for both sides</p>
           <h1 id="home-title">Two families.<br /><span>One wedding.</span></h1>
           <p className="hero-description">Decide what matters to your family, hear the other side, and find a wedding plan you can both say yes to.</p>
           <div className="hero-actions">
@@ -63,34 +61,16 @@ export default function Home() {
           </div>
           <p className="hero-privacy"><LockKeyhole size={17} aria-hidden="true" /> Your details stay private until both sides submit.</p>
         </div>
-        <div className="hero-photo">
-          <img src="/wedding-table.webp" width="1536" height="1024" fetchPriority="high"
-            srcSet="/wedding-table-small.webp 768w, /wedding-table.webp 1536w"
-            sizes="(max-width: 47rem) calc(100vw - 2.75rem), (max-width: 80rem) 45vw, 34rem"
-            alt="Two hands beside marigolds and Banarasi silk at an Indian wedding" />
-          <span className="photo-rule" aria-hidden="true" />
-        </div>
-      </section>
-
-      <section className="home-promise" aria-label="Planning together">
-        <p className="home-width promise-copy" data-reveal>
-          {promise.map((line, lineIndex) => <span className="promise-line" key={line}>
-            {line.split(" ").map((word, wordIndex) => <span key={wordIndex}
-              style={{ transitionDelay: `${(lineIndex * 6 + wordIndex) * 48}ms` }}>{word} </span>)}
-          </span>)}
-        </p>
+        <WeddingScene className="hero-art" />
       </section>
 
       <section id="how" className="home-width home-process" aria-labelledby="how-title">
-        <div className="process-image" data-reveal>
-          <img src="/planning-table.webp" alt="Two open notebooks and brass cups on a wooden table" width="1152" height="864" loading="lazy" />
-        </div>
+        <div className="process-image wedding-process-art" aria-hidden="true" data-reveal><Flower /><Diya /><Flower /></div>
         <div className="process-content" data-reveal>
           <h2 id="how-title">How it works</h2>
           <ol className="process-list">
             {steps.map(({ title, text }, index) => <li key={title}>
               <button type="button" aria-expanded={step === index} aria-controls={`step-${index}`} onClick={() => setStep(index)}>
-                <span className="step-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
                 <span>{title}</span>
                 {step === index ? <Minus size={18} aria-hidden="true" /> : <Plus size={18} aria-hidden="true" />}
               </button>

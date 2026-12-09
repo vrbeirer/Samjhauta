@@ -211,9 +211,13 @@ async def test_negotiation_outcome(
                 assert result["state"] == "FLAGGED_GAP"
                 assert outcome == {
                     "conflicting_constraints": [conflict],
-                    "explanation": explanation,
+                    "explanation": (
+                        "The guest ranges do not overlap."
+                        if conflict == "guest_count"
+                        else "Review contribution limits."
+                    ),
                 }
-                assert [item["round_number"] for item in rounds] == [1, 2, 3, 4, 5]
+                assert [item["round_number"] for item in rounds] == [1, 2, 3, 4]
                 assert all(
                     not item["side_reactions"]["dulha"]["accepted"] for item in rounds
                 )

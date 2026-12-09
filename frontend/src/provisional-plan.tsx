@@ -1,4 +1,4 @@
-import { rupees, sideName, weddingFunctions, type Negotiation } from "./api"
+import { rupees, participantName, weddingFunctions, type Negotiation } from "./api"
 
 function names(values: readonly string[]) {
   return values.map(value => value.charAt(0).toUpperCase() + value.slice(1)).join(", ")
@@ -37,7 +37,7 @@ export function ProvisionalPlan({ negotiation }: { negotiation: Negotiation }) {
       <section className="stack">
         <h3>Guest count</h3>
         {guestOverlap ? <p>Use {guestNumber.format(minimum)} guests as the starting count for a quote. It’s within both families’ limits.</p>
-          : <p>{sideName.dulhan} allows {guestRange(dulhan.minimum_guest_count, dulhan.guest_count)} and {sideName.dulha} allows {guestRange(dulha.minimum_guest_count, dulha.guest_count)}. One family would need to adjust its range by at least {guestNumber.format(minimum - maximum)} to find a shared count.</p>}
+          : <p>{participantName(negotiation, "dulhan")} allows {guestRange(dulhan.minimum_guest_count, dulhan.guest_count)} and {participantName(negotiation, "dulha")} allows {guestRange(dulha.minimum_guest_count, dulha.guest_count)}. One family would need to adjust its range by at least {guestNumber.format(minimum - maximum)} to find a shared count.</p>}
       </section>
       <section className="stack">
         <h3>Functions</h3>

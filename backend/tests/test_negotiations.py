@@ -173,6 +173,9 @@ async def test_pdf_export_rechecks_membership_before_download(api_client, audit_
                     }
                 ],
             )
+        if request.url.path == "/rest/v1/rpc/negotiation_member_names":
+            assert request.headers["apikey"] == "test-server"
+            return httpx.Response(200, json={NEGOTIATION_ID: {"dulhan": "Asha Rao"}})
         assert request.url.path == "/rest/v1/rpc/confirm_negotiation_data_action"
         assert request.headers["apikey"] == "test-server"
         assert json.loads(request.content) == {
@@ -195,6 +198,7 @@ async def test_pdf_export_rechecks_membership_before_download(api_client, audit_
     assert calls == [
         "/auth/v1/user",
         "/rest/v1/negotiations",
+        "/rest/v1/rpc/negotiation_member_names",
         "/rest/v1/rpc/confirm_negotiation_data_action",
     ]
     assert result.status_code == audit_status
@@ -335,6 +339,13 @@ async def test_read_preserves_rls_and_hides_missing_negotiation(api_client):
     other_user_id = str(uuid4())
 
     def handler(request):
+        if request.url.path == "/rest/v1/rpc/negotiation_member_names":
+            assert request.headers["apikey"] == "test-server"
+            assert json.loads(request.content) == {
+                "p_user_id": USER_ID,
+                "p_ids": [NEGOTIATION_ID],
+            }
+            return httpx.Response(200, json={NEGOTIATION_ID: {"dulhan": "Asha Rao"}})
         assert request.headers["apikey"] == "test-publishable"
         on_owner_session = request.headers["authorization"] == "Bearer test-user"
         if request.url.path == "/auth/v1/user":

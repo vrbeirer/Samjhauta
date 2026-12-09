@@ -5,7 +5,7 @@
 
 .marketing {
   --ink: #38202a;
-  --plum: #642d43;
+  --plum: #4a1d2e;
   --muted: #65535a;
   --rule: #d9c3b5;
   --paper: #f8efe4;
@@ -58,9 +58,10 @@ body { margin: 0; }
 .hero-link { font-size: .875rem; font-weight: 590; }
 .hero-privacy { display: flex; align-items: flex-start; gap: .5rem; font-size: .875rem; color: var(--muted); }
 .hero-privacy svg { margin-top: .15rem; color: var(--plum); }
-.hero-photo { position: relative; padding: .75rem .75rem 0 0; margin: 0; min-width: 0; }
-.hero-photo img { display: block; position: relative; z-index: 1; width: 100%; height: auto; aspect-ratio: 1.04; object-fit: cover; object-position: 59% center; border-radius: 46% 46% .625rem .625rem / 31% 31% .625rem .625rem; background: #ba8665; }
-.photo-rule { position: absolute; inset: 0 0 .75rem .75rem; border: 1px solid #9d604a; border-radius: 46% 46% .625rem .625rem / 31% 31% .625rem .625rem; }
+.hero-art { width: 100%; border: .5rem solid #fbe5d3; outline: 1px solid #bf8065; }
+.wedding-process-art { position: relative; display: flex; min-height: 13rem; align-items: center; justify-content: center; gap: 1.25rem; color: #7c364a; background: #efc8b5 !important; border: 1px solid #d5a28e; }
+.wedding-process-art svg { width: 3rem; height: auto; }
+.wedding-process-art .art-diya { position: static; width: 5rem; }
 
 .home-promise { padding-block: 4.5rem; background: #efd5c3; text-align: center; color: var(--plum); }
 .promise-copy { font: 470 clamp(2.2rem, 5vw, 4.375rem)/1.05 var(--serif); letter-spacing: -.06em; }
@@ -74,10 +75,10 @@ body { margin: 0; }
 .process-content h2, .question-layout h2, .home-end h2 { font: 480 clamp(2.5rem, 5vw, 4rem)/1.04 var(--serif); letter-spacing: -.058em; }
 .process-list { padding: 0; margin-top: 1.5rem !important; list-style: none; border-bottom: 1px solid var(--rule); }
 .process-list li { border-top: 1px solid var(--rule); }
-.process-list button { display: grid; grid-template-columns: 2rem 1fr auto; align-items: center; gap: .75rem; width: 100%; padding: 1rem 0; text-align: start; color: inherit; background: transparent; border: 0; font: 590 1rem/1.5 "Geist Variable", system-ui, sans-serif; cursor: pointer; }
+.process-list button { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .75rem; width: 100%; padding: 1rem 0; text-align: start; color: inherit; background: transparent; border: 0; font: 590 1rem/1.5 "Geist Variable", system-ui, sans-serif; cursor: pointer; }
 .step-index { color: var(--plum); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .process-list button[aria-expanded="true"], .process-list button:hover { color: var(--plum); }
-.process-list p { padding: 0 1.5rem 1.125rem 2.75rem; color: var(--muted); }
+.process-list p { padding: 0 1.5rem 1.125rem 0; color: var(--muted); }
 .process-list p:not([hidden]) { animation: enter .4s var(--ease) both; }
 .process-image, .process-content { transition: opacity .65s var(--ease), transform .65s var(--ease); }
 .process-image.can-reveal:not(.in-view), .process-content.can-reveal:not(.in-view) { opacity: .55; transform: translateY(.6rem); }
@@ -115,7 +116,6 @@ body { margin: 0; }
   .home-hero h1 { font-size: clamp(3.05rem, 11.25vw, 5rem); }
   .hero-description { font-size: 1rem; }
   .hero-actions { gap: .5rem 1rem; }
-  .hero-photo img { aspect-ratio: 1.38; }
   .home-promise, .home-questions, .home-end { padding-block: 3rem; }
   .home-process, .question-layout { grid-template-columns: 1fr; gap: 1.5rem; }
   .home-process { padding-block: 3rem; }

@@ -12,7 +12,6 @@ from backend.agents import routing
 from backend.agents.routing import (
     AgentUnavailable,
     ContentBlocked,
-    InvalidAgentOutput,
     LLMRouter,
     ModelBudgetUnavailable,
     OutOfScope,
@@ -29,6 +28,7 @@ def anyio_backend():
 
 @pytest.fixture(autouse=True)
 def configure_providers(monkeypatch):
+    monkeypatch.setattr(routing, "RETRY_DELAY_SECONDS", 0)
     for provider in routing.PROVIDERS:
         monkeypatch.setenv(
             f"{provider.name.upper()}_API_KEY", f"test-{provider.name}-key"
@@ -73,42 +73,37 @@ async def test_success_and_provider_fallback_order(caplog):
         assert "tools" not in body
         return completion('{"note":"A hall fits the requested seating."}')
 
-    caplog.set_level(logging.INFO, logger=routing.__name__)
+    caplog.set_level(logging.INFO, logger=routing.logger.name)
     negotiation_id = uuid4()
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         result = await dummy(LLMRouter(client, negotiation_id), context)
 
     assert result == MediatorNote(note="A hall fits the requested seating.")
-    assert requests == [provider.url for provider in routing.PROVIDERS]
+    assert requests == [
+        provider.url for provider in routing.PROVIDERS[:-1] for _ in range(3)
+    ] + [routing.PROVIDERS[-1].url]
     assert caplog.records[-1].provider == "nvidia"
     assert caplog.records[-1].negotiation_id == str(negotiation_id)
     assert "private upstream" not in caplog.text
     assert context["notes"] not in caplog.text
 
 
-async def test_breaker_counts_consecutive_failures_and_is_run_local():
-    groq_responses = iter((503, 200, 503, 503, 200))
-    groq_calls = 0
+async def test_exhausted_provider_is_skipped_for_run_only():
+    calls = []
 
     def respond(request):
-        nonlocal groq_calls
-        if request.url.host == "api.groq.com":
-            groq_calls += 1
-            status = next(groq_responses)
-            if status == 503:
-                return httpx.Response(status)
-            return completion('{"note":"Groq result"}')
-        assert request.url.host == "generativelanguage.googleapis.com"
-        return completion('{"note":"Gemini result"}')
+        host = request.url.host
+        calls.append(host)
+        if host == "api.groq.com" and len(calls) <= 3:
+            return httpx.Response(503)
+        return completion(json.dumps({"note": host}))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         router = LLMRouter(client, uuid4())
-        assert (await dummy(router)).note == "Gemini result"
-        assert (await dummy(router)).note == "Groq result"
-        for _ in range(3):
-            assert (await dummy(router)).note == "Gemini result"
-        assert groq_calls == 4
-        assert (await dummy(LLMRouter(client, uuid4()))).note == "Groq result"
+        assert (await dummy(router)).note == "generativelanguage.googleapis.com"
+        assert (await dummy(router)).note == "generativelanguage.googleapis.com"
+        assert (await dummy(LLMRouter(client, uuid4()))).note == "api.groq.com"
+    assert calls.count("api.groq.com") == 4
 
 
 async def test_attempt_deadline_and_unconfigured_providers(monkeypatch):
@@ -133,58 +128,32 @@ async def test_all_providers_unavailable():
             await dummy(LLMRouter(client, uuid4()))
 
 
-@pytest.mark.parametrize(
-    "retry_content", ['{"note":"A hall is available."}', '{"note":123}']
-)
-async def test_invalid_output_gets_one_retry(retry_content):
+async def test_output_validation_has_two_retries_before_fallback():
     requests = []
-
-    def respond(request):
-        requests.append(request.content)
-        assert request.url.host == "api.groq.com"
-        if len(requests) == 1:
-            return completion('{"note":"Partial content."}', finish_reason="length")
-        return completion(retry_content)
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        router = LLMRouter(client, uuid4())
-        if retry_content == '{"note":123}':
-            with pytest.raises(InvalidAgentOutput, match="Retry the round"):
-                await dummy(router)
-        else:
-            assert (await dummy(router)).note == "A hall is available."
-    assert len(requests) == 2
-    first, retry = (json.loads(request)["messages"] for request in requests)
-    assert first[1] == retry[1]
-    assert "failed validation" in retry[0]["content"]
-    assert "Partial content" not in retry[0]["content"]
-
-
-async def test_output_retry_budget_survives_provider_fallback(caplog):
-    requests = []
-    rejected = "private invalid completion"
 
     def respond(request):
         host = request.url.host
-        requests.append(host)
-        if host == "api.groq.com" and len(requests) == 1:
-            return completion(rejected)
-        assert b"failed validation" in request.content
-        assert rejected.encode() not in request.content
-        if host == "api.groq.com":
-            return httpx.Response(503)
+        requests.append((host, json.loads(request.content)["messages"]))
+        if host != "api.groq.com":
+            return completion('{"note":"A hall is available."}')
+        if len(requests) == 1:
+            return completion(
+                '{"note":"Private partial response"}', finish_reason="length"
+            )
         return completion('{"note":123}')
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        with pytest.raises(InvalidAgentOutput, match="Retry the round"):
-            await dummy(LLMRouter(client, uuid4()))
+        assert (await dummy(LLMRouter(client, uuid4()))).note == "A hall is available."
 
-    assert requests == [
-        "api.groq.com",
-        "api.groq.com",
-        "generativelanguage.googleapis.com",
+    assert [host for host, _ in requests] == ["api.groq.com"] * 3 + [
+        "generativelanguage.googleapis.com"
     ]
-    assert rejected not in caplog.text
+    assert all(
+        "failed validation" in messages[0]["content"] for _, messages in requests[1:3]
+    )
+    assert all(
+        "Private partial response" not in str(messages) for _, messages in requests
+    )
 
 
 @pytest.mark.parametrize("boundary", ["input", "output"])
@@ -268,10 +237,10 @@ async def test_provider_fallback_and_validation_retry_both_spend_budget(
                 {"round_number": 3, "note": "private family data"},
             )
 
-    assert providers == ["api.groq.com", "generativelanguage.googleapis.com"]
+    assert providers == ["api.groq.com", "api.groq.com"]
     spans = exporter.get_finished_spans()
     attempts = [span for span in spans if span.name == "agent.provider_attempt"]
-    assert [span.attributes["provider"] for span in attempts] == ["groq", "gemini"]
+    assert [span.attributes["provider"] for span in attempts] == ["groq", "groq"]
     assert all(span.attributes["round_number"] == 3 for span in attempts)
     assert all(span.attributes["elapsed_ms"] >= 0 for span in attempts)
     assert attempts[1].attributes["token_count"] == 31

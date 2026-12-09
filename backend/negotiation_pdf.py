@@ -49,8 +49,8 @@ STATE_LABEL = {
 }
 
 
-def side_label(side: str) -> str:
-    return f"{side.title()}’s side"
+def side_label(side: str, member_names: dict[str, str]) -> str:
+    return member_names.get(side, f"{side.title()}’s side")
 
 
 def money(paise: int) -> str:
@@ -64,11 +64,11 @@ def paragraph(text: str, style: ParagraphStyle = BODY) -> Paragraph:
 
 def item(label: str, value: str) -> Paragraph:
     return Paragraph(
-        f"<b>{label}</b> &nbsp; {escape(value).replace(chr(10), '<br/>')}", BODY
+        f"<b>{escape(label)}</b> &nbsp; {escape(value).replace(chr(10), '<br/>')}", BODY
     )
 
 
-def plan_items(plan: Plan) -> list[Paragraph]:
+def plan_items(plan: Plan, member_names: dict[str, str]) -> list[Paragraph]:
     cost = (
         "Published venue rent"
         if plan.cost_basis == "venue_rental"
@@ -78,8 +78,8 @@ def plan_items(plan: Plan) -> list[Paragraph]:
         item("Venue", plan.venue_type),
         item("Guests", f"{plan.guest_count:,}"),
         item(cost, money(plan.total_paise)),
-        item(side_label("dulhan"), money(plan.dulhan_contribution_paise)),
-        item(side_label("dulha"), money(plan.dulha_contribution_paise)),
+        item(side_label("dulhan", member_names), money(plan.dulhan_contribution_paise)),
+        item(side_label("dulha", member_names), money(plan.dulha_contribution_paise)),
         *(
             item(function.title(), money(amount))
             for function, amount in plan.allocations_paise.items()
@@ -119,7 +119,9 @@ def wedding_pdf(
     rounds: list[NegotiationRound],
     outcome: Plan | GapReport | None,
     host_name: str | None = None,
+    member_names: dict[str, str] | None = None,
 ) -> bytes:
+    member_names = member_names or {}
     output = BytesIO()
     doc = SimpleDocTemplate(
         output,
@@ -132,12 +134,20 @@ def wedding_pdf(
     )
     story = [
         paragraph("Wedding negotiation", TITLE),
-        paragraph(f"{city}  ·  {STATE_LABEL[state]}  ·  {side_label(side)}", SUBTITLE),
+        paragraph(
+            f"{city}  ·  {STATE_LABEL[state]}  ·  {side_label(side, member_names)}",
+            SUBTITLE,
+        ),
     ]
     if host_name:
         story.append(paragraph(f"Invitation from {host_name}", SUBTITLE))
     if isinstance(outcome, Plan):
-        story.extend([paragraph("Agreed wedding plan", SECTION), *plan_items(outcome)])
+        story.extend(
+            [
+                paragraph("Agreed wedding plan", SECTION),
+                *plan_items(outcome, member_names),
+            ]
+        )
     elif isinstance(outcome, GapReport):
         story.extend(
             [
@@ -177,19 +187,21 @@ def wedding_pdf(
             story.append(item("Flexibility notes", submission.flexibility_notes))
     else:
         story.append(paragraph("Your side has not submitted its preferences yet."))
-    for round_ in rounds:
+    for round_ in reversed(rounds):
         story.append(Spacer(1, 4))
         story.append(
             KeepTogether(
                 [
                     paragraph(f"Round {round_.round_number}", SECTION),
-                    *plan_items(round_.proposal),
+                    *plan_items(round_.proposal, member_names),
                 ]
             )
         )
         for family, reaction in round_.side_reactions.items():
             decision = "Accepted" if reaction.accepted else "Raised concerns"
-            story.append(item(side_label(family), f"{decision}. {reaction.reason}"))
+            story.append(
+                item(side_label(family, member_names), f"{decision}. {reaction.reason}")
+            )
         story.append(item("Mediator’s note", round_.mediator_note))
     doc.build(story, onFirstPage=wedding_page, onLaterPages=wedding_page)
     return output.getvalue()

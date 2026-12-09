@@ -31,7 +31,7 @@ The second submission locks the negotiation row, advances through `BOTH_SIDES_SU
 
 Provider and cache failures can be retried. The worker pauses after three consecutive failed attempts at a step. Both members can see `run_retryable` on the negotiation detail and can resume a paused run with `POST /start`, which keeps the same run ID.
 
-Each negotiation has a budget of 64 outbound model requests. The worker reserves a slot before each request, including provider fallbacks, validation retries, and interrupted requests. The budget survives worker restarts and manual resumes. If a request would exceed the cap, the worker stops and sets `run_budget_exhausted` on the member-only detail. The existing round history stays available.
+Each round supports up to 12 outbound requests across all configured providers. The queue records the lifetime count for diagnostics and preserves completed rounds and the price snapshot across restarts. When every provider is unavailable or the round reaches its infrastructure cap, a member can resume the same round. The round counter advances only after saving a proposal.
 
 Before round one, the worker snapshots cached ranges in the negotiation city. A proposal that switches venue types uses the new type's ranges from the same snapshot. For a plan with `cost_basis: "venue_rental"`, allocations, contributions, and `total_paise` cover hall rent. Plans saved before cost basis was introduced use the prior function estimate convention.
 
@@ -39,13 +39,13 @@ If the cache lacks prices for the requested functions, the priced run ends befor
 
 Each round uses a CrewAI Flow to generate a proposal, collect both side agents' reactions, and finalize the result. The worker owns retries and stores completed rounds in Supabase. CrewAI telemetry and tracing are disabled.
 
-For v1, the city is agreed at session creation and stays fixed for that attempt. Each side provides a maximum contribution, a guest range, and required functions. Venue preference and flexibility notes can guide selection within those bounds. An accepted plan needs both side agents to accept the same proposal. The backend verifies both sides' hard limits and the cached price range for each function at the proposed venue type. The fifth committed round ends with a gap report if no valid plan is accepted.
+The city stays fixed for each attempt. Each side submits a maximum contribution across all functions, a guest range, and required functions. The backend checks the total against the sum of both contributions and each family’s share against its own cap. It splits shared costs evenly and validates prices at the proposed venue type. The CrewAI flow ends early when a plan fits both submissions, or reports the remaining constraints after four rounds. Existing attempts that saved their fourth round under the previous policy can keep their fifth round.
 
 ## Agent boundary
 
 The Python agent contracts validate each side's reaction, vendor estimates, mediator proposals and notes, and gap reports. Output budgets and allocations are JSON integers in paise. Plan allocations and side contributions must each add up to the stated total. Checking a plan against both families' hard limits and committing a terminal outcome are responsibilities of the negotiation runner.
 
-The router takes a shared async HTTP client. Create one router per negotiation run so the same circuit state applies across its calls. It tries configured providers in order, with a five-second deadline per attempt and a 2,048-token output cap. After two consecutive request failures at one provider, the router skips it for the rest of the run. An invalid model result gets one validation retry. Provider exhaustion and repeated invalid output are retryable round errors.
+The router tries Groq, Gemini, OpenRouter Free, and NVIDIA in order when credentials are present. Each provider has a five-second deadline and a 2,048-token output cap per attempt. A timeout, rate limit, upstream failure, or invalid result gets up to two retries with exponential backoff before the next provider. Structured attempt logs record provider, model, latency, and outcome. They omit prompts, responses, and credentials.
 
 Provider credentials are optional backend environment settings. The current defaults are GPT-OSS 20B on Groq, Gemini 3.1 Flash-Lite, OpenRouter Free Models Router, and NVIDIA Nemotron 3.5 Lightning. [Groq model](https://console.groq.com/docs/model/openai/gpt-oss-20b) · [Gemini pricing and model ID](https://ai.google.dev/gemini-api/docs/pricing?hl=en) · [OpenRouter Free Models Router](https://openrouter.ai/openrouter/free) · [NVIDIA free endpoint](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/build)
 

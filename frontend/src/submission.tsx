@@ -1,6 +1,7 @@
+import { WeddingAvatar } from "./wedding-art"
 import { CalendarDays, Check, IndianRupee, LockKeyhole, MapPin, UsersRound } from "lucide-react"
 import { useRef, useState, type FormEvent } from "react"
-import { ApiError, api, message, paiseFromRupees, rupees, sideName, weddingFunctions, type Negotiation, type Submission, type SubmissionInput, type WeddingFunction } from "./api"
+import { ApiError, api, message, paiseFromRupees, rupees, weddingFunctions, type Negotiation, type Submission, type SubmissionInput, type WeddingFunction } from "./api"
 import { Button, ErrorMessage, Input } from "./ui"
 
 const titles: Record<WeddingFunction, string> = {
@@ -76,9 +77,11 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft }
     </div>
     <section className="form-section">
       <h3><IndianRupee aria-hidden="true" /> Budget</h3>
+      <p className="muted">Enter your family’s maximum across all functions. Shared costs are split equally, within each family’s limit.</p>
       <label>Maximum contribution (₹)
-        <Input name="budget" inputMode="decimal" required defaultValue={startingValues ? rupees(startingValues.budget_paise) : ""} />
+        <Input name="budget" inputMode="decimal" required aria-describedby="contribution-scope" defaultValue={startingValues ? rupees(startingValues.budget_paise) : ""} />
       </label>
+      <p className="caption" id="contribution-scope">Your family’s total limit across all selected functions.</p>
     </section>
     <fieldset className="form-section">
       <legend><CalendarDays aria-hidden="true" /> Functions</legend>
@@ -119,12 +122,12 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft }
   </form>
 }
 
-export function SubmissionSummary({ submission, ownSide }: { submission: Submission; ownSide: boolean }) {
+export function SubmissionSummary({ submission, ownSide, name }: { submission: Submission; ownSide: boolean; name: string }) {
   return <article className="card family-card" data-side={submission.side}>
     <header className="family-card-heading">
-      <img src={`/${submission.side}-portrait.webp`} width={64} height={64} alt="" />
+      <WeddingAvatar side={submission.side} size={64} />
       <div>
-        <h3>{sideName[submission.side]}</h3>
+        <h3>{name}</h3>
         <p className="caption">{ownSide ? "Your family" : "Other family"}</p>
       </div>
     </header>

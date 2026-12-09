@@ -27,7 +27,7 @@ export type SubmissionInput = {
   flexibility_notes: string | null
 }
 export type Submission = SubmissionInput & { side: Side; submitted_at: string }
-export type Summary = { id: string; city: string; state: State; side: Side; host_name?: string | null }
+export type Summary = { id: string; city: string; state: State; side: Side; host_name?: string | null; member_names?: Partial<Record<Side, string>> }
 export type InvitePreview = { host_name: string | null; side: Side }
 export type VenueReference = { name: string; source: string; vegetarian_paise: number; non_vegetarian_paise: number }
 export type Negotiation = Summary & {
@@ -64,13 +64,17 @@ export type Invite = {
 }
 
 export const sideName = { dulhan: "Dulhan’s side", dulha: "Dulha’s side" }
+export const otherSide = { dulha: "dulhan", dulhan: "dulha" } as const
+export function participantName(plan: Summary, side: Side) {
+  return plan.member_names?.[side] ?? sideName[side]
+}
 export const stateName: Record<State, string> = {
   CREATED: "Collecting submissions",
   BOTH_SIDES_SUBMITTED: "Submissions received",
   VENDOR_GROUNDING: "Checking prices",
   NEGOTIATING: "Negotiation in progress",
   ACCEPTED: "Plan accepted",
-  FLAGGED_GAP: "No agreement",
+  FLAGGED_GAP: "Unreconciled",
 }
 
 export class ApiError extends Error {
@@ -85,9 +89,15 @@ export async function apiResponse(token: string, path: string, options: RequestI
   if (options.body) headers.set("Content-Type", "application/json")
   const response = await fetch(apiUrl(path), { ...options, headers, cache: "no-store" })
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}))
-    const fallback = response.status === 422 ? "Check the form and try again." : "The request could not be completed. Try again."
-    throw new ApiError(response.status, typeof data.detail === "string" ? data.detail : fallback)
+    const messages: Record<number, string> = {
+      401: "Sign in again to continue.",
+      403: "This account can’t complete that action.",
+      404: "Negotiation unavailable.",
+      409: "This plan has changed. Refresh the page and try again.",
+      422: "Check the form and try again.",
+      429: "You’ve reached the request limit. Try again later.",
+    }
+    throw new ApiError(response.status, messages[response.status] ?? "We couldn’t complete that request. Try again shortly.")
   }
   return response
 }

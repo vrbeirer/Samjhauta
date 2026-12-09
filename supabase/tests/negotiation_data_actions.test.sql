@@ -61,7 +61,8 @@ select ok((select revoked_at is not null from negotiation_invites where token_di
 select throws_ok($sql$
     select redeem_negotiation_invite(repeat('b', 64), '81000000-0000-0000-0000-000000000003')
 $sql$, 'PT404', 'Invite unavailable.', 'deleted invite cannot be redeemed');
-select ok((select available_at is null and lease_token is null from negotiation_runs), 'active lease cleared');
+select ok((select available_at is null and lease_token is null from negotiation_runs
+    where negotiation_id = '82000000-0000-0000-0000-000000000001'), 'active lease cleared');
 select is(reserve_negotiation_model_attempt('82000000-0000-0000-0000-000000000001',
     '83000000-0000-0000-0000-000000000001'), false, 'worker cannot reserve a model request');
 select is(checkpoint_negotiation_run('82000000-0000-0000-0000-000000000001',
@@ -78,14 +79,14 @@ select is((select count(*) from side_submissions), 0::bigint, 'deleted submissio
 select is((select count(*) from negotiation_rounds), 0::bigint, 'deleted rounds hidden');
 
 set local role service_role;
-update negotiations set deleted_at = now() - interval '719 hours' where city = 'Pune';
-update negotiations set deleted_at = now() - interval '720 hours' where city = 'Mumbai';
+update negotiations set deleted_at = now() - interval '719 hours' where id = '82000000-0000-0000-0000-000000000002';
+update negotiations set deleted_at = now() - interval '720 hours' where id = '82000000-0000-0000-0000-000000000001';
 select is(purge_deleted_negotiations(), 1, 'purge selects only records at least 30 days old');
-select is((select city from negotiations), 'Pune', 'recently deleted record is retained');
+select is((select city from negotiations where id = '82000000-0000-0000-0000-000000000002'), 'Pune', 'recently deleted record is retained');
 select is((
-    select (select count(*) from side_submissions) + (select count(*) from negotiation_rounds)
-        + (select count(*) from negotiation_runs) + (select count(*) from negotiation_invites where redeemed_at is not null)
-        + (select count(*) from negotiation_members where side = 'dulha')
+    select (select count(*) from side_submissions where negotiation_id = '82000000-0000-0000-0000-000000000001') + (select count(*) from negotiation_rounds where negotiation_id = '82000000-0000-0000-0000-000000000001')
+        + (select count(*) from negotiation_runs where negotiation_id = '82000000-0000-0000-0000-000000000001') + (select count(*) from negotiation_invites where negotiation_id = '82000000-0000-0000-0000-000000000001' and redeemed_at is not null)
+        + (select count(*) from negotiation_members where negotiation_id = '82000000-0000-0000-0000-000000000001' and side = 'dulha')
         + (select count(*) from audit_log where negotiation_id = '82000000-0000-0000-0000-000000000001')
 ), 0::bigint, 'purge cascades to stored data and audits');
 reset role;

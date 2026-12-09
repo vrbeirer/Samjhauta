@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, LockKeyhole } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { sideName, type InvitePreview } from "./api"
 import { Button, ErrorMessage, Input } from "./ui"
+import { Flower, WeddingScene } from "./wedding-art"
 
 type Mode = "signin" | "signup" | "verify" | "recover" | "recover-code" | "reset"
 export const resetKey = "samjhauta.password-recovery"
@@ -184,7 +185,7 @@ export function AuthView({ client, invited, invitation, session, onReset, onSign
   return (
     <div className="auth-layout">
       <section className="auth-sidebar" aria-label="About Samjhauta">
-        <div className="auth-photo" role="img" aria-label="Marigolds and woven silk at an Indian wedding" />
+        <WeddingScene className="auth-art" />
         <div className="auth-story">
           <h2>Two families.<br />One wedding.</h2>
           <p><LockKeyhole size={16} aria-hidden="true" /> Your submission is private until both families have saved theirs.</p>
@@ -196,6 +197,7 @@ export function AuthView({ client, invited, invitation, session, onReset, onSign
             <p>{invitation?.host_name ? <><strong>{invitation.host_name}</strong> invited you to Samjhauta.</> : "You’re invited to Samjhauta."}</p>
             {invitation && <p className="caption">Your role: {sideName[invitation.side]}</p>}
           </div>}
+          <Flower className="auth-mobile-motif" />
           <h1>{titles[mode]}</h1>
           <p className="muted">
             {needsCode ? <>Enter the full code sent to <strong>{email}</strong>.</>

@@ -98,50 +98,22 @@ def scripted_models(gap, crash, observed):
         instruction, data = json.loads(request.content)["messages"]
         context = json.loads(data["content"])
         task = instruction["content"]
-        if task.startswith("Propose"):
-            round_number = context["round_number"]
-            observed.append(round_number)
-            if round_number == 2 and crash:
-                raise asyncio.CancelledError
-            if round_number > 1:
-                assert len(context["past_rounds"]) == round_number - 1
-            output = {
-                "plan": {
-                    "allocations_paise": {"wedding": 140_000},
-                    "total_paise": 140_000,
-                    "dulha_contribution_paise": 70_000,
-                    "dulhan_contribution_paise": 70_000,
-                    "guest_count": 80,
-                    "venue_type": "Hall",
-                }
+        assert task.startswith("Propose")
+        round_number = context["round_number"]
+        observed.append(round_number)
+        if round_number == 2 and crash:
+            raise asyncio.CancelledError
+        assert len(context["past_rounds"]) == round_number - 1
+        output = {
+            "plan": {
+                "allocations_paise": {"wedding": 140_000},
+                "total_paise": 140_000,
+                "dulha_contribution_paise": 70_000,
+                "dulhan_contribution_paise": 70_000,
+                "guest_count": 80 if gap or round_number > 1 else 95,
+                "venue_type": "Hall",
             }
-        elif task.startswith("Assess"):
-            assert "submissions" not in context
-            position = context["submission"]
-            output = {
-                "accepted": gap or observed[-1] > 1,
-                "position": {
-                    key: position[key]
-                    for key in (
-                        "budget_paise",
-                        "functions",
-                        "guest_count",
-                        "venue_preference",
-                        "flexibility_notes",
-                    )
-                },
-                "reason": "We reviewed the guest count and contribution.",
-            }
-        elif task.startswith("Summarize"):
-            output = {"note": "The sides reviewed the proposal."}
-        else:
-            assert task.startswith("Explain") and context["hard_conflicts"] == [
-                "guest_count"
-            ]
-            output = {
-                "conflicting_constraints": ["guest_count"],
-                "explanation": "The guest ranges do not overlap.",
-            }
+        }
         return httpx.Response(
             200,
             json={
@@ -158,7 +130,7 @@ def scripted_models(gap, crash, observed):
 
 
 @pytest.mark.parametrize(
-    "gap", [False, True], ids=["accept-after-restart", "gap-at-round-five"]
+    "gap", [False, True], ids=["accept-after-restart", "gap-at-round-four"]
 )
 async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap):
     monkeypatch.setenv("SUPABASE_URL", AUTH_URL)
@@ -455,7 +427,7 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 .raise_for_status()
                 .json()[0]
             )
-            assert completed_run["model_attempts"] == (21 if gap else 10)
+            assert completed_run["model_attempts"] == 4
             spans = exporter.get_finished_spans()
             assert {
                 "negotiation.round",
@@ -499,7 +471,7 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 assert (
                     [item["round_number"] for item in rounds]
                     == observed
-                    == [1, 2, 3, 4, 5]
+                    == [1, 2, 3, 4]
                 )
                 assert all(
                     not item["side_reactions"]["dulha"]["accepted"] for item in rounds
@@ -759,7 +731,13 @@ async def test_invites_are_private_single_use_expiring_and_revocable(
                 if first_join.is_success
                 else (competitor, recipient)
             )
-            assert (await api.post(redeem, json=invites[0], headers=winner)).json() == {
+            assert (
+                await api.post(
+                    redeem,
+                    json={**invites[0], "display_name": "Rohan Shah"},
+                    headers=winner,
+                )
+            ).json() == {
                 "negotiation_id": first,
                 "side": guest_side,
             }
@@ -770,6 +748,10 @@ async def test_invites_are_private_single_use_expiring_and_revocable(
             assert guest_detail["submissions"] == []
             assert guest_detail["side"] == guest_side
             assert guest_detail["host_name"] == "Asha Rao"
+            assert guest_detail["member_names"] == {
+                creator_side: "Asha Rao",
+                guest_side: "Rohan Shah",
+            }
             assert (
                 await api.post("/api/v1/invites/preview", json=invites[0])
             ).status_code == 404

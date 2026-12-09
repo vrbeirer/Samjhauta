@@ -54,14 +54,11 @@ test("the public homepage works at mobile width with reduced motion", async ({ p
   await page.goto("/")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Two families\.\s*One wedding\./)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
-  const hero = page.getByRole("img", { name: /Two hands beside marigolds/ })
-  await expect.poll(() => hero.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await expect(page.getByRole("img", { name: /Illustrated bride/ }).first()).toBeVisible()
   await expect(page.locator(".hero-copy")).toHaveCSS("animation-name", "none")
   await expect(page.getByRole("link", { name: "Start a wedding plan" }).first()).toBeInViewport()
   await page.getByRole("button", { name: "Set your own priorities" }).click()
   await expect(page.getByRole("button", { name: "Set your own priorities" })).toHaveAttribute("aria-expanded", "true")
-  const planning = page.getByRole("img", { name: /Two open notebooks/ })
-  await expect.poll(() => planning.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await page.getByText("Who can see our budget?", { exact: true }).click()
   await expect(page.getByText(/Before both submissions are saved, only your side/)).toBeVisible()
   await page.getByRole("link", { name: "Start a wedding plan" }).first().click()
@@ -69,7 +66,7 @@ test("the public homepage works at mobile width with reduced motion", async ({ p
   await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible()
 })
 
-test("the desktop homepage loads the smaller hero and keeps its assets off the workspace route", async ({ page, context }) => {
+test("the desktop homepage loads the illustration and keeps route assets separate", async ({ page, context }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const assets = new Set<string>()
   page.on("request", request => assets.add(new URL(request.url()).pathname))
@@ -77,10 +74,8 @@ test("the desktop homepage loads the smaller hero and keeps its assets off the w
   const appAsset = /^\/(?:assets\/(?:app|workspace)-[^/]+\.(?:js|css)|src\/(?:app|workspace)\.tsx)$/
 
   await page.goto("/")
-  const hero = page.getByRole("img", { name: /Two hands beside marigolds/ })
-  await expect.poll(() => hero.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
-  expect(await hero.evaluate((image: HTMLImageElement) => new URL(image.currentSrc).pathname)).toBe("/wedding-table-small.webp")
-  expect(assets.has("/wedding-table.webp")).toBe(false)
+  await expect(page.getByRole("img", { name: /Illustrated bride/ }).first()).toBeVisible()
+  expect([...assets].some(path => path.endsWith(".webp"))).toBe(false)
   expect([...assets].some(path => homeAsset.test(path))).toBe(true)
   expect([...assets].some(path => appAsset.test(path))).toBe(false)
 
@@ -215,7 +210,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     const creation = await created
     expect(creation.ok()).toBeTruthy()
     negotiationId = (await creation.json()).negotiation.id
-    await expect(owner.getByRole("heading", { name: "Dulhan’s side" })).toBeVisible()
+    await expect(owner.getByRole("heading", { name: "Asha Rao" })).toBeVisible()
     await expect(owner.getByLabel("Invitation link")).toHaveValue(/\/join#token=[a-f0-9]{64}$/)
     const invite = await owner.getByLabel("Invitation link").inputValue()
     await owner.getByRole("button", { name: "Use dark theme" }).click()
@@ -227,8 +222,23 @@ test("two verified families submit privately, watch a live negotiation, and star
     await signUp(guest, emails[1])
     await expect(guest.getByRole("heading", { name: "Join the negotiation" })).toBeVisible()
     await expect(guest.getByText("This invitation is for", { exact: false })).toContainText("Dulha’s side")
+    await guest.getByLabel("Your name").fill("Rohan Shah")
     await guest.getByRole("button", { name: "Accept invitation" }).click()
-    await expect(guest.getByRole("heading", { name: "Dulha’s side" })).toBeVisible()
+    await expect(guest.getByRole("heading", { name: "Rohan Shah" })).toBeVisible()
+    const guestPlan = new URL(guest.url()).pathname
+    await guest.getByRole("link", { name: "History" }).click()
+    await expect(guest.getByRole("heading", { name: "Negotiation history" })).toBeVisible()
+    await expect(guest.getByRole("link", { name: /Asha Rao/ })).toBeVisible()
+    await guest.getByRole("link", { name: "Profile" }).click()
+    await expect(guest.getByRole("heading", { name: "Your profile" })).toBeVisible()
+    await guest.getByLabel("Display name").fill("Rohan Shah")
+    await guest.getByLabel("Preferred side").selectOption("dulha")
+    await guest.getByLabel("Outfit").selectOption("ivory")
+    await guest.getByRole("button", { name: "Save profile" }).click()
+    await expect(guest.getByText("Profile saved.")).toBeVisible()
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await guest.goto(guestPlan)
+
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await submitSide(owner, "125000.05", "Family A hall")
     await expect(owner.getByText("Your submission was saved.")).toBeVisible()
@@ -241,8 +251,8 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(guest.getByRole("heading", { name: "Your shared negotiation" })).toBeFocused()
     const cards = guest.locator(".family-card")
     await expect(cards).toHaveCount(2)
-    await expect.poll(() => cards.locator("img").evaluateAll(images => images.map(image => (image as HTMLImageElement).naturalWidth > 0))).toEqual([true, true])
-    await expect(cards.filter({ hasText: "Dulha’s side" })).toContainText("Your family")
+    await expect(cards.locator(".family-card-heading svg")).toHaveCount(2)
+    await expect(cards.filter({ hasText: "Rohan Shah" })).toContainText("Your family")
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await expect(guest.getByText("Family A hall", { exact: true })).toBeVisible()
     await expect(guest.getByText("₹1,25,000.05", { exact: true })).toBeVisible()
@@ -263,10 +273,10 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(transcript.getByRole("status")).toHaveText("Round 2 is in progress")
     await processing
     await expect(transcript.getByRole("heading", { name: "What kept the plans apart" })).toBeVisible()
-    await expect(owner.getByRole("heading", { name: "Round 5", exact: true })).toBeVisible()
-    await expect(transcript.getByText("The guest ranges do not overlap.", { exact: true })).toBeVisible()
+    await expect(owner.getByRole("heading", { name: "Round 4", exact: true })).toBeVisible()
+    await expect(transcript.getByText("The guest ranges do not overlap.", { exact: true }).first()).toBeVisible()
     await guest.reload()
-    await expect(transcript.getByRole("heading", { name: "Round 1", exact: true })).toBeVisible()
+    await expect(transcript.locator(".round-badge")).toHaveText(["Round 4", "Round 3", "Round 2", "Round 1"])
     await guest.getByRole("button", { name: "Start a fresh attempt" }).click()
     await expect(guest.getByRole("link", { name: "View previous attempt" })).toHaveAttribute("href", `/negotiations/${negotiationId}`)
     successorId = new URL(guest.url()).pathname.split("/").at(-1)!

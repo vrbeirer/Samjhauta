@@ -1,8 +1,9 @@
 import { ArrowDown, ListChecks } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { api, apiUrl, ApiError, message, rupees, sideName, stateName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
+import { api, apiUrl, ApiError, message, rupees, participantName, stateName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
 import { ProvisionalPlan } from "./provisional-plan"
 import { Button, ErrorMessage } from "./ui"
+import { Flower } from "./wedding-art"
 
 const constraintLabel = { budget: "Contribution limits", functions: "Required functions", guest_count: "Guest count", venue: "Venue and pricing" }
 
@@ -44,23 +45,59 @@ function waitToReconnect(delay: number, signal: AbortSignal) {
   })
 }
 
-function PlanDetails({ plan }: { plan: Plan }) {
+function PlanDetails({ plan, negotiation, showFacts = true }: { plan: Plan; negotiation: Negotiation; showFacts?: boolean }) {
   return <div className="plan-details">
-    <dl className="plan-facts">
+    {showFacts && <dl className="plan-facts">
       <div><dt>Total</dt><dd>{rupees(plan.total_paise, true)}</dd></div>
       <div><dt>Guests</dt><dd>{plan.guest_count.toLocaleString("en-IN")}</dd></div>
       <div><dt>Venue</dt><dd>{plan.venue_type}</dd></div>
-    </dl>
+    </dl>}
     <dl className="plan-allocation">
       {weddingFunctions.map(item => {
         const amount = plan.allocations_paise[item]
         return amount === undefined ? null : <div className="function-allocation" key={item}><dt>{item}</dt><dd>{rupees(amount, true)}</dd></div>
       })}
-      <div><dt>{sideName.dulhan}</dt><dd>{rupees(plan.dulhan_contribution_paise, true)}</dd></div>
-      <div><dt>{sideName.dulha}</dt><dd>{rupees(plan.dulha_contribution_paise, true)}</dd></div>
+      <div><dt>{participantName(negotiation, "dulhan")}</dt><dd>{rupees(plan.dulhan_contribution_paise, true)}</dd></div>
+      <div><dt>{participantName(negotiation, "dulha")}</dt><dd>{rupees(plan.dulha_contribution_paise, true)}</dd></div>
     </dl>
-    {plan.cost_basis === "venue_rental" && <p className="caption">These figures cover published venue rental.</p>}
+    {showFacts && <BookingScope plan={plan} />}
   </div>
+}
+
+function BookingScope({ plan }: { plan: Plan }) {
+  if (plan.cost_basis !== "venue_rental") return null
+  const bookings = Object.keys(plan.allocations_paise).length
+  return <p className="caption">Venue rental is billed per function ({bookings} {bookings === 1 ? "booking" : "separate bookings"}). The total covers hall hire. Catering, décor, photography, and transport are separate.</p>
+}
+
+function RoundCard({ round, previous, negotiation, accepted }: { round: Round; previous?: Round; negotiation: Negotiation; accepted: boolean }) {
+  const plan = round.proposal
+  const prior = previous?.proposal
+  const changes: string[] = []
+  if (prior) {
+    if (plan.total_paise !== prior.total_paise) changes.push(`total ${rupees(prior.total_paise, true)} to ${rupees(plan.total_paise, true)}`)
+    if (plan.guest_count !== prior.guest_count) changes.push(`guests ${prior.guest_count} to ${plan.guest_count}`)
+    if (plan.venue_type !== prior.venue_type) changes.push(`venue switched to ${plan.venue_type}`)
+    if (weddingFunctions.some(item => (item in plan.allocations_paise) !== (item in prior.allocations_paise))) changes.push("selected functions changed")
+  }
+  const pooledBudget = negotiation.submissions.reduce((total, side) => total + BigInt(side.budget_paise), 0n)
+  const budget = (negotiation.submissions.length === 2 && BigInt(plan.total_paise) > pooledBudget) ||
+    negotiation.submissions.some(side => BigInt(plan[`${side.side}_contribution_paise`]) > BigInt(side.budget_paise))
+  const guest = negotiation.submissions.some(side => plan.guest_count < side.minimum_guest_count || plan.guest_count > side.guest_count)
+  const events = negotiation.submissions.some(side => side.required_functions.some(item => !(item in plan.allocations_paise)))
+  const remaining = round.mediator_note === "The guest ranges do not overlap." ? round.mediator_note : accepted ? "None. The plan fits both submissions." : budget ? "Adjust the contribution limits or reduce the proposed cost."
+    : guest ? "Find a guest count that fits both families." : events ? "Include all required functions." : "Check the venue pricing for this proposal."
+  return <li className="card stack transcript-round">
+    <h3 className="round-badge">Round {round.round_number}</h3>
+    <dl className="round-summary">
+      <div><dt>Proposal</dt><dd>{Object.keys(plan.allocations_paise).length} {Object.keys(plan.allocations_paise).length === 1 ? "function" : "functions"} at {plan.venue_type}.</dd></div>
+      <div><dt>Changed since last round</dt><dd>{prior ? changes.join(" · ") || "The proposed terms stayed the same." : "Initial proposal"}</dd></div>
+      <div><dt>Remaining issue</dt><dd>{remaining}</dd></div>
+    </dl>
+    <dl className="plan-facts"><div><dt>Total</dt><dd>{rupees(plan.total_paise, true)}</dd></div><div><dt>Guests</dt><dd>{plan.guest_count.toLocaleString("en-IN")}</dd></div><div><dt>Venue</dt><dd>{plan.venue_type}</dd></div></dl>
+    <details className="round-costs"><summary>View cost breakdown</summary><PlanDetails plan={plan} negotiation={negotiation} showFacts={false} /></details>
+    <BookingScope plan={plan} />
+  </li>
 }
 
 export function Transcript({ negotiation, token, navigate, onUnavailable }: {
@@ -76,6 +113,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   const [connection, setConnection] = useState<"connecting" | "connected" | "reconnecting" | "closed">("connecting")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [streamVersion, setStreamVersion] = useState(0)
   const cursor = useRef(0)
   const terminal = useRef(false)
 
@@ -130,7 +168,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
     }
     void connect()
     return () => controller.abort()
-  }, [id, token, onUnavailable])
+  }, [id, token, onUnavailable, streamVersion])
 
   async function requestAction(action: "start" | "attempts") {
     setBusy(true)
@@ -138,7 +176,11 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
     try {
       const result = await api<{ negotiation_id?: string }>(token, `/negotiations/${id}/${action}`, { method: "POST" })
       if (result.negotiation_id) navigate(`/negotiations/${result.negotiation_id}`)
-      else if (action === "start") setProgress(current => ({ ...current, run_retryable: false }))
+      else if (action === "start") {
+        setProgress(current => ({ ...current, run_retryable: false, run_budget_exhausted: false }))
+        setConnection("connecting")
+        setStreamVersion(current => current + 1)
+      }
     } catch (error) {
       setError(error instanceof ApiError && error.status === 429
         ? action === "attempts" ? "You’ve reached today’s negotiation creation limit."
@@ -163,45 +205,40 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
       </div>
       <div role="status" aria-live="polite">
         {connection === "reconnecting" ? "Reconnecting to the transcript…" :
-          progress.run_budget_exhausted ? "This negotiation reached its model usage limit." :
-          progress.run_retryable ? "This step is waiting to retry." :
+          progress.run_budget_exhausted || progress.run_retryable ? "We couldn’t continue the negotiation right now." :
           progress.state === "NEGOTIATING" ? `Round ${current} is in progress` :
           progress.state === "VENDOR_GROUNDING" ? "Waiting for price checks" :
           provisional ? "Provisional terms ready · full quote pending" : stateName[progress.state]}
       </div>
-      {running && <p className="muted">{progress.state === "NEGOTIATING"
-        ? "Each round shows a proposed plan and how the families responded. The outcome appears here when the negotiation ends."
-        : "The negotiation needs venue prices before it can propose a plan. The outcome will appear here when the negotiation ends."}</p>}
-      {progress.run_retryable && !outcome && <Button type="button" variant="outline" disabled={busy} onClick={() => void requestAction("start")}>Retry negotiation</Button>}
+      {running && <p className="progress-caption muted"><Flower />{progress.state === "NEGOTIATING"
+        ? "We’ll post each proposal here as soon as it’s ready."
+        : "We’re checking venue prices for your selected functions."}</p>}
+      {progress.run_retryable && progress.run_budget_exhausted && !outcome && <div className="stack">
+        <p className="muted">Your submissions and completed rounds are saved. You can try again from the last completed step.</p>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void requestAction("start")}>Resume negotiation</Button>
+      </div>}
+      {progress.run_retryable && !progress.run_budget_exhausted && !outcome &&
+        <p className="muted">Your submissions are saved. You can return to this plan from your negotiation history.</p>}
       <ErrorMessage error={error} />
       <a className="transcript-jump" href="#family-submissions">Compare family submissions <ArrowDown size={16} aria-hidden="true" /></a>
     </header>
     {outcome && <article className="card stack final-outcome">
       <h2>{outcome.state === "ACCEPTED" ? "Agreed wedding plan" : provisional ? "Provisional negotiation" : "What kept the plans apart"}</h2>
-      {outcome.state === "ACCEPTED" ? <PlanDetails plan={outcome.outcome} /> : provisional ? <>
+      {outcome.state === "ACCEPTED" ? <PlanDetails plan={outcome.outcome} negotiation={negotiation} /> : provisional ? <>
         <p>Here’s a starting proposal based on both submissions. A complete quote for the hall and requested functions is still needed to check affordability and run the priced negotiation rounds.</p>
         <ProvisionalPlan negotiation={negotiation} />
         <p className="muted">If either family wants to revise its limits or preferences, start a fresh attempt. Both families can review their previous answers before submitting again.</p>
         <Button type="button" variant="outline" disabled={busy} onClick={() => void requestAction("attempts")}>{busy ? "Opening attempt…" : "Revise the proposal"}</Button>
       </> : <>
-        <p>{outcome.outcome.explanation}</p>
+        <p>{outcome.outcome.explanation === "The guest ranges do not overlap." ? outcome.outcome.explanation : "Review the unresolved items before starting a revised proposal."}</p>
         <ul className="constraint-list">{outcome.outcome.conflicting_constraints.map(item => <li key={item}>{constraintLabel[item]}</li>)}</ul>
         <p className="muted">A fresh attempt lets each side review and edit its last submission. This transcript stays available.</p>
         <Button type="button" disabled={busy} onClick={() => void requestAction("attempts")}>{busy ? "Opening attempt…" : "Start a fresh attempt"}</Button>
       </>}
     </article>}
     {rounds.length > 0 && <ol className="transcript-rounds">
-      {rounds.map(round => <li key={round.round_number} className="card stack transcript-round">
-        <h3>Round {round.round_number}</h3>
-        <PlanDetails plan={round.proposal} />
-        <div className="round-reactions">
-          {(["dulhan", "dulha"] as const).map(side => <div key={side}>
-            <h4>{sideName[side]} <span>· {round.side_reactions[side].accepted ? "Accepted" : "Raised concerns"}</span></h4>
-            <p>{round.side_reactions[side].reason}</p>
-          </div>)}
-        </div>
-        <div className="mediator-note"><h4>Mediator’s note</h4><p>{round.mediator_note}</p></div>
-      </li>)}
+      {[...rounds].reverse().map((round, index) => <RoundCard key={round.round_number} round={round}
+        previous={rounds[rounds.length - index - 2]} negotiation={negotiation} accepted={index === 0 && outcome?.state === "ACCEPTED"} />)}
     </ol>}
   </section>
 }

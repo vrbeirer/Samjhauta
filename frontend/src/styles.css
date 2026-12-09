@@ -7,7 +7,7 @@
   --background: #f8efe4;
   --foreground: #38202a;
   --card: #fff9f2;
-  --primary: #642d43;
+  --primary: #4a1d2e;
   --primary-foreground: #fff7ef;
   --primary-hover: #793a52;
   --muted: #65535a;
@@ -22,17 +22,17 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #171818;
+  --background: #21171b;
   --foreground: #f6f3ec;
-  --card: #212323;
+  --card: #2b1f24;
   --primary: #eac98e;
   --primary-foreground: #201b13;
   --primary-hover: #f4dba9;
-  --muted: #bbbab4;
-  --surface: #2b2d2d;
+  --muted: #c3afb7;
+  --surface: #382a2f;
   --accent: #caa265;
-  --border: #414341;
-  --control-border: #82847f;
+  --border: #503c45;
+  --control-border: #9a808b;
   --ring: #f0cd88;
   --brand-dot: #caa265;
   --error: #ffd7ca;
@@ -90,7 +90,7 @@ textarea.control { resize: vertical; }
 
 .auth-layout { display: grid; gap: 0; max-width: 56rem; margin-inline: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--card); overflow: hidden; }
 .auth-sidebar { position: relative; overflow: clip; background: #642d43; color: #fff7ef; display: flex; flex-direction: column; justify-content: flex-end; }
-.auth-photo { flex: 1; min-height: 12rem; background: #ba8665 url("/wedding-table-small.webp") center 58% / cover no-repeat; }
+.auth-art { width: calc(100% - 2rem); margin: 1rem auto 0; }
 .auth-story { display: grid; gap: 16px; padding: 24px 32px; }
 .auth-story svg { color: #edb483; margin-top: 4px; }
 .auth-story h2 { font-size: 2.4rem; line-height: 1; }
@@ -115,7 +115,8 @@ textarea.control { resize: vertical; }
 .auth-links { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
 .auth-links button { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; color: var(--muted); text-decoration: underline; font-size: .875rem; }
 .notice { padding: 12px; background: var(--surface); border-radius: 8px; overflow-wrap: anywhere; }
-.notice-error { color: var(--error); background: var(--error-surface); }
+.notice-error { display: flex; align-items: flex-start; gap: .65rem; color: var(--error); background: var(--error-surface); }
+.notice-error svg { width: 20px; margin-top: 2px; }
 .skeleton { width: 100%; min-height: 80px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .empty-state { display: grid; gap: 4px; border-radius: 8px; background: var(--surface); padding: 16px; }
 .plans-list li + li { border-top: 1px solid var(--border); }
@@ -148,6 +149,10 @@ textarea.control { resize: vertical; }
 .live-progress > .button, .final-outcome > .button { justify-self: start; }
 .live-progress [role="status"] { font-weight: 600; color: var(--primary); }
 .final-outcome { border-color: var(--accent); }
+.round-badge { justify-self: start; padding: .25rem .65rem; border-radius: .4rem; color: var(--primary); background: var(--surface); }
+.round-summary { display: grid; gap: .7rem; }
+.round-summary dt { color: var(--muted); font-weight: 600; font-size: .875rem; }
+.round-summary dd { margin: 0; overflow-wrap: anywhere; }
 .plan-details { display: grid; gap: 16px; overflow-wrap: anywhere; }
 .plan-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 16px; }
 .plan-facts dd { font: 520 1.35rem/1.3 var(--display); font-variant-numeric: tabular-nums; }
@@ -156,10 +161,6 @@ textarea.control { resize: vertical; }
 .plan-allocation div { display: flex; justify-content: space-between; gap: 8px; }
 .plan-allocation dd { font-variant-numeric: tabular-nums; }
 .function-allocation dt { text-transform: capitalize; }
-.round-reactions { display: grid; gap: 12px; }
-.round-reactions > div, .mediator-note { display: grid; gap: 4px; padding: 12px; border-radius: 8px; background: var(--surface); overflow-wrap: anywhere; }
-.transcript-round h4 { font-weight: 600; }
-.transcript-round h4 span { font-weight: 400; color: var(--muted); }
 .constraint-list { list-style: disc inside; }
 .prior-attempt-link { text-decoration: underline; text-underline-offset: .2em; color: var(--primary); }
 
@@ -175,7 +176,6 @@ textarea.control { resize: vertical; }
 .family-comparison header > p { margin-top: 4px; font-size: .875rem; }
 .family-card { padding: 20px; }
 .family-card-heading { display: flex; align-items: center; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
-.family-card-heading img { width: 64px; height: 64px; flex: none; object-fit: cover; border-radius: 50%; background: var(--surface); }
 .family-card-heading h3 { font: 530 1.5rem/1.2 var(--display); }
 .family-card .summary-list { gap: 16px; }
 .family-card .summary-list dt { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
@@ -194,7 +194,6 @@ textarea.control { resize: vertical; }
   .auth-story h2 { font-size: 3rem; }
   .workspace-grid { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 24px; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .round-reactions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 35rem) {
@@ -206,4 +205,27 @@ textarea.control { resize: vertical; }
 
 @media (prefers-reduced-motion: reduce) {
   .button:not(:disabled):active { transform: none; }
+}
+
+.workspace-nav { display: flex; align-items: center; gap: clamp(.45rem, 2vw, 1.25rem); }
+.workspace-nav a { min-height: 44px; display: grid; place-items: center; color: var(--muted); font-weight: 600; }
+.workspace-nav a[aria-current="page"] { color: var(--primary); text-decoration: underline; text-underline-offset: .4em; }
+.profile-preview { display: flex; align-items: center; gap: 1rem; overflow-wrap: anywhere; }
+.profile-preview svg, .family-card-heading svg { flex: none; }
+.avatar-options { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.round-costs summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--primary); font-weight: 600; }
+.round-costs[open] summary { margin-bottom: .5rem; }
+
+@media (max-width: 40rem) {
+  .site-inner { flex-wrap: wrap; gap: .35rem 1rem; }
+  .workspace-nav { order: 1; flex-basis: 100%; justify-content: space-between; border-top: 1px solid var(--border); }
+  .workspace-nav a { flex: 1; }
+}
+
+.progress-caption { display: flex; align-items: center; gap: .5rem; }
+.progress-caption svg { width: 20px; flex: none; color: var(--accent); }
+
+.auth-mobile-motif { display: none; }
+@media (max-width: 35rem) {
+  .auth-mobile-motif { display: block; width: 32px; color: var(--accent); }
 }

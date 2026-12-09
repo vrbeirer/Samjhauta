@@ -1,10 +1,12 @@
 import { LogOut, Moon, Sun } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
-import { apiUrl, authClient, sideName, type InvitePreview, type Side } from "./api"
+import { apiUrl, authClient, type InvitePreview, type Side } from "./api"
 import { AuthSuccess, AuthView, resetKey } from "./auth"
 import { Brand } from "./brand"
+import { Profile, readProfile } from "./profile"
 import { Button, ErrorMessage } from "./ui"
+import { Flower, WeddingStatus } from "./wedding-art"
 import "./styles.css"
 
 const inviteKey = "samjhauta.pending-invitation"
@@ -125,12 +127,16 @@ export default function App() {
   }
 
   const detail = /^\/negotiations\/([0-9a-f-]{36})(\/shared)?$/i.exec(path)
-  const join = path === "/join" || Boolean(inviteToken)
+  const join = path === "/join" || (Boolean(inviteToken) && ["/signin", "/signup", "/auth/callback"].includes(path))
+  const profile = session ? readProfile(session) : null
   return <>
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header">
       <div className="site-inner">
         <Brand />
+        {session && !reset && <nav className="workspace-nav" aria-label="Your workspace">
+          {[["/app", "Plans"], ["/history", "History"], ["/profile", "Profile"]].map(([href, label]) => <a key={href} href={href} aria-current={path === href ? "page" : undefined}>{label}</a>)}
+        </nav>}
         <div className="header-actions">
           <Button type="button" variant="ghost" className="theme-toggle" aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}
             onClick={() => {
@@ -147,17 +153,18 @@ export default function App() {
     </header>
     <main id="main" className="page">
       {!client ? <section className="card stack">
-        <h1>Samjhauta is unavailable</h1><p className="muted">The sign in service needs to be configured.</p>
+        <Flower className="workspace-motif" /><h1>Samjhauta is unavailable</h1><p className="muted">Please try signing in again shortly.</p>
       </section> : session === undefined ?
-        <div className="skeleton" role="status" aria-label="Loading your workspace" /> :
+        <WeddingStatus label="Loading your workspace" /> :
         !session || reset ? <AuthView client={client} invited={join} invitation={invitation} session={session} onReset={setRecovery} onSignedIn={() => setSignedIn(true)} callbackError={authProblem} startWithSignup={path === "/signup"} /> :
           <div key={session.user.id}>
             <ErrorMessage error={authProblem} />
-            {(signedIn || joinedSide) && <div className="auth-toast"><AuthSuccess>{joinedSide ? `You joined ${sideName[joinedSide]}.` : "Signed in successfully."}</AuthSuccess></div>}
-            <Suspense fallback={<div className="skeleton" role="status" aria-label="Loading your workspace" />}>
-              {join ? <JoinView inviteToken={inviteToken} invitation={invitation} token={session.access_token} email={session.user.email} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
+            {(signedIn || joinedSide) && <div className="auth-toast"><AuthSuccess>{joinedSide ? "You joined the negotiation." : "Signed in successfully."}</AuthSuccess></div>}
+            <Suspense fallback={<WeddingStatus label="Loading your workspace" />}>
+              {join ? <JoinView inviteToken={inviteToken} invitation={invitation} token={session.access_token} email={session.user.email} displayName={profile?.name ?? ""} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
               detail ? <NegotiationView key={detail[1]} id={detail[1]} sharedRoute={Boolean(detail[2])} token={session.access_token} userId={session.user.id} navigate={navigate} /> :
-                ["/app", "/signin", "/signup", "/auth/callback"].includes(path) ? <Dashboard token={session.access_token} navigate={navigate} /> :
+                path === "/profile" ? <Profile client={client} session={session} onSignOut={signOut} /> :
+                ["/app", "/history", "/signin", "/signup", "/auth/callback"].includes(path) ? <Dashboard token={session.access_token} navigate={navigate} historyOnly={path === "/history"} profileName={profile?.name} preferredSide={profile?.side} /> :
                   <section className="card stack"><h1>Page unavailable</h1><Button asChild><a href="/app">Your negotiations</a></Button></section>}
             </Suspense>
           </div>}
