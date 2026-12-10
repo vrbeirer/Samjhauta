@@ -226,6 +226,12 @@ CELEBRATION_PARK_TARIFF = TariffSource(
     celebration_park_rent,
 )
 
+TARIFFS_BY_CITY = {
+    "mumbai": (MUMBAI_TARIFF, get_args(WeddingFunction)),
+    "kolhapur": (KOLHAPUR_TARIFF, get_args(WeddingFunction)),
+    "bengaluru": (CELEBRATION_PARK_TARIFF, ("wedding", "reception")),
+}
+
 kolhapur_refresh_lock = asyncio.Lock()
 
 

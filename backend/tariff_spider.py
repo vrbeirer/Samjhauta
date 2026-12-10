@@ -1,24 +1,13 @@
 from datetime import UTC, datetime
-from typing import get_args
 
 import httpx
 from scrapy import Spider
 
-from backend.contracts import WeddingFunction
 from backend.vendor_refresh import (
-    CELEBRATION_PARK_TARIFF,
-    KOLHAPUR_TARIFF,
-    MUMBAI_TARIFF,
+    TARIFFS_BY_CITY,
     SourceFailure,
     fetch_tariff,
 )
-
-
-TARIFFS = {
-    "mumbai": (MUMBAI_TARIFF, get_args(WeddingFunction)),
-    "kolhapur": (KOLHAPUR_TARIFF, get_args(WeddingFunction)),
-    "bengaluru": (CELEBRATION_PARK_TARIFF, ("wedding", "reception")),
-}
 
 
 class PublicVenueTariffs(Spider):
@@ -27,9 +16,11 @@ class PublicVenueTariffs(Spider):
     def __init__(self, city: str | None = None, **kwargs):
         super().__init__(**kwargs)
         city_key = city.strip().casefold() if city else None
-        if city_key is not None and city_key not in TARIFFS:
-            raise ValueError(f"Choose one of: {', '.join(TARIFFS)}")
-        self.tariffs = (TARIFFS[city_key],) if city_key else TARIFFS.values()
+        if city_key is not None and city_key not in TARIFFS_BY_CITY:
+            raise ValueError(f"Choose one of: {', '.join(TARIFFS_BY_CITY)}")
+        self.tariffs = (
+            (TARIFFS_BY_CITY[city_key],) if city_key else TARIFFS_BY_CITY.values()
+        )
 
     async def start(self):
         async with httpx.AsyncClient(timeout=10, trust_env=False) as client:

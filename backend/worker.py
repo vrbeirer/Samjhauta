@@ -23,6 +23,7 @@ from backend.agents.routing import (
 from backend.agents.schemas import NegotiationRound, VenueEstimate
 from backend.contracts import Side
 from backend.scope import FILTER_VERSION
+from backend.scrapy_cloud import refresh_cloud_tariffs
 from backend.submissions import SideSubmission
 from backend.supabase import server_headers, supabase_client
 from backend.telemetry import traced
@@ -89,6 +90,10 @@ async def vendor_grounding(
     }
     minimum = max(side.minimum_guest_count for side in run.submissions)
     maximum = min(side.guest_count for side in run.submissions)
+    if not covers_functions(estimates, required) and await refresh_cloud_tariffs(
+        database, lookup.city, required, minimum, maximum
+    ):
+        estimates = await cached_prices(database, lookup)
     if (
         lookup.city.casefold() == "kolhapur"
         and fits_seated_capacity(KOLHAPUR_LISTING, minimum, maximum)
