@@ -1,0 +1,6 @@
+projects:
+  default: 888560
+stacks:
+  default: scrapy:2.18-20261026
+requirements:
+  file: backend/requirements-crawler.txt

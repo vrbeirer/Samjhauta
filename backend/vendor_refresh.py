@@ -188,6 +188,20 @@ KOLHAPUR_TARIFF = TariffSource(
 kolhapur_refresh_lock = asyncio.Lock()
 
 
+async def fetch_tariff(
+    client: httpx.AsyncClient, tariff: TariffSource
+) -> tuple[int, int]:
+    async with asyncio.timeout(25):
+        robots_text = await source_text(client, tariff.robots)
+        if not re.search(r"^\s*user-agent\s*:", robots_text, re.I | re.M):
+            raise SourceFailure("robots rules unavailable")
+        robots = RobotFileParser(tariff.robots)
+        robots.parse(robots_text.splitlines())
+        if not robots.can_fetch(USER_AGENT, tariff.url):
+            raise SourceFailure("robots disallows tariff path", blocked=True)
+        return tariff.price_range(await source_text(client, tariff.url))
+
+
 def retry_time(now: datetime, failures: int, retry_after: str | None) -> datetime:
     backoff = now + timedelta(hours=min(24, 2 ** min(failures - 1, 5)))
     if retry_after:
@@ -222,15 +236,7 @@ async def refresh_prices(
 
     upsert_headers = {**headers, "Prefer": "resolution=merge-duplicates"}
     try:
-        async with asyncio.timeout(25):
-            robots_text = await source_text(source_client, tariff.robots)
-            if not re.search(r"^\s*user-agent\s*:", robots_text, re.I | re.M):
-                raise SourceFailure("robots rules unavailable")
-            robots = RobotFileParser(tariff.robots)
-            robots.parse(robots_text.splitlines())
-            if not robots.can_fetch(USER_AGENT, tariff.url):
-                raise SourceFailure("robots disallows tariff path", blocked=True)
-            low, high = tariff.price_range(await source_text(source_client, tariff.url))
+        low, high = await fetch_tariff(source_client, tariff)
     except (httpx.RequestError, TimeoutError, SourceFailure) as error:
         reason = (
             str(error) if isinstance(error, SourceFailure) else type(error).__name__
