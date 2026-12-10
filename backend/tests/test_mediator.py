@@ -16,7 +16,7 @@ from backend.agents.schemas import (
     VenueEstimate,
 )
 from backend.submissions import SideSubmission
-from backend.vendor_pricing import KOLHAPUR_LISTING, KOLHAPUR_VENUE
+from backend.vendor_pricing import CELEBRATION_PARK_LISTING, KOLHAPUR_LISTING, KOLHAPUR_VENUE
 
 
 @pytest.fixture
@@ -248,3 +248,45 @@ async def test_kolhapur_rental_for_all_functions_respects_seating(
     router.run.return_value = MediatorProposal(plan=plan)
     result = await mediate_round(router, "Kolhapur", submissions, quotes, [])
     assert result.terminal_state == expected
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("guests,expected", [(200, "ACCEPTED"), (301, None)])
+async def test_zyte_bengaluru_rental_can_be_used_for_a_seated_wedding(guests, expected):
+    now = datetime.now(UTC)
+    submissions = {
+        side: SideSubmission(
+            side=side,
+            budget_paise=20_000_000,
+            minimum_guest_count=200,
+            guest_count=350,
+            functions=["wedding"],
+            required_functions=["wedding"],
+            venue_preference="Celebration Park",
+            flexibility_notes=None,
+            submitted_at=now,
+        )
+        for side in ("dulha", "dulhan")
+    }
+    quote = VenueEstimate(
+        function="wedding",
+        venue_type="Celebration Park",
+        source=CELEBRATION_PARK_LISTING,
+        source_updated_at=now,
+        cost_basis="venue_rental",
+        estimated_cost_range_paise=(25_000_000, 25_000_000),
+    )
+    router = AsyncMock()
+    router.run.return_value = MediatorProposal(
+        plan=Plan(
+            allocations_paise={"wedding": 25_000_000},
+            total_paise=25_000_000,
+            dulha_contribution_paise=12_500_000,
+            dulhan_contribution_paise=12_500_000,
+            venue_type="Celebration Park",
+            guest_count=guests,
+            cost_basis="venue_rental",
+        )
+    )
+    outcome = await mediate_round(router, "Bengaluru", submissions, [quote], [])
+    assert outcome.terminal_state == expected

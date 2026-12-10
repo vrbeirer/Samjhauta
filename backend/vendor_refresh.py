@@ -18,6 +18,7 @@ from backend.contracts import WeddingFunction
 from backend.supabase import server_headers, supabase_client
 from backend.vendor_pricing import (
     CACHE_PATH,
+    CELEBRATION_PARK_LISTING,
     KOLHAPUR_GUEST_RANGE,
     KOLHAPUR_LISTING,
     KOLHAPUR_VENUE,
@@ -218,7 +219,7 @@ def celebration_park_rent(html: str) -> tuple[int, int]:
 
 
 CELEBRATION_PARK_TARIFF = TariffSource(
-    "https://planawedding.in/venues/celebration-park/pricing",
+    CELEBRATION_PARK_LISTING,
     "https://planawedding.in/robots.txt",
     "Bengaluru",
     "Celebration Park",

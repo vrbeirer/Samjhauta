@@ -14,7 +14,7 @@ from backend.agents.schemas import (
 )
 from backend.contracts import Side
 from backend.submissions import SideSubmission
-from backend.vendor_pricing import KOLHAPUR_GUEST_RANGE, KOLHAPUR_LISTING
+from backend.vendor_pricing import SEATED_GUEST_RANGES, fits_seated_capacity
 
 # Disable telemetry before CrewAI creates its event listeners.
 os.environ["CREWAI_DISABLE_TELEMETRY"] = "true"
@@ -72,12 +72,7 @@ def proposal_conflicts(
         not any(
             quote.function == function
             and quote.cost_basis == plan.cost_basis
-            and (
-                quote.source != KOLHAPUR_LISTING
-                or KOLHAPUR_GUEST_RANGE[0]
-                <= plan.guest_count
-                <= KOLHAPUR_GUEST_RANGE[1]
-            )
+            and fits_seated_capacity(quote.source, plan.guest_count, plan.guest_count)
             and quote.estimated_cost_range_paise[0]
             <= allocation
             <= quote.estimated_cost_range_paise[1]
@@ -136,9 +131,9 @@ class NegotiationRoundFlow(Flow):
             "vendor_estimates": [
                 {
                     **quote.model_dump(mode="json"),
-                    "allowed_guest_range": list(KOLHAPUR_GUEST_RANGE),
+                    "allowed_guest_range": list(SEATED_GUEST_RANGES[quote.source]),
                 }
-                if quote.source == KOLHAPUR_LISTING
+                if quote.source in SEATED_GUEST_RANGES
                 else quote.model_dump(mode="json")
                 for quote in grounding
             ],

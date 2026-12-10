@@ -21,6 +21,16 @@ CACHE_PATH = "/rest/v1/vendor_price_cache"
 KOLHAPUR_LISTING = "https://kolhapur.wedding.net/venues/456707/"
 KOLHAPUR_VENUE = "Supreme Shubharambh Lawns & Banquet Hall"
 KOLHAPUR_GUEST_RANGE = (160, 400)
+CELEBRATION_PARK_LISTING = "https://planawedding.in/venues/celebration-park/pricing"
+SEATED_GUEST_RANGES = {
+    KOLHAPUR_LISTING: KOLHAPUR_GUEST_RANGE,
+    CELEBRATION_PARK_LISTING: (1, 300),
+}
+
+
+def fits_seated_capacity(source: str, minimum: int, maximum: int) -> bool:
+    limits = SEATED_GUEST_RANGES.get(source)
+    return limits is None or max(minimum, limits[0]) <= min(maximum, limits[1])
 
 
 class GroundingUnavailable(RuntimeError):
@@ -110,7 +120,7 @@ async def cached_prices(
         response.raise_for_status()
         page = CachePage.validate_json(response.content)
         for row in page:
-            if row.source == KOLHAPUR_LISTING and row.expires_at <= datetime.now(UTC):
+            if row.source in SEATED_GUEST_RANGES and row.expires_at <= datetime.now(UTC):
                 continue
             key = (row.venue_type, row.function)
             if key not in quotes:
