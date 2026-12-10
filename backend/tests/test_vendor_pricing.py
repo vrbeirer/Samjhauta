@@ -17,6 +17,7 @@ from backend.vendor_refresh import (
     ROBOTS,
     SOURCE,
     SourceFailure,
+    celebration_park_rent,
     full_day_rent,
     kolhapur_hall_rent,
     refresh_prices,
@@ -26,6 +27,18 @@ from backend.vendor_refresh import (
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+def test_celebration_park_reads_only_the_published_per_event_wedding_rate():
+    page = (
+        "<title>Pricing &amp; Rental Rates | Celebration Park</title>"
+        "<div><h2>Other events</h2><p>₹75,000</p></div>"
+        "<div><h2>Weddings &amp; Receptions</h2><p>₹2,50,000</p>"
+        "<p>+ applicable GST, per event</p></div>"
+    )
+    assert celebration_park_rent(page) == (25_000_000, 25_000_000)
+    with pytest.raises(SourceFailure, match="basis changed"):
+        celebration_park_rent(page.replace("per event", "per guest"))
 
 
 @pytest.fixture(autouse=True)

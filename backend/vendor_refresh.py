@@ -185,6 +185,46 @@ KOLHAPUR_TARIFF = TariffSource(
     KOLHAPUR_VENUE,
     kolhapur_hall_rent,
 )
+
+
+def celebration_park_rent(html: str) -> tuple[int, int]:
+    page = BeautifulSoup(html, "html.parser")
+    heading = page.find("h2", string="Weddings & Receptions")
+    if (
+        page.title is None
+        or page.title.get_text(strip=True)
+        != "Pricing & Rental Rates | Celebration Park"
+        or heading is None
+    ):
+        raise SourceFailure("wedding tariff card missing")
+    price = heading.find_next_sibling()
+    basis = price.find_next_sibling() if price else None
+    if (
+        price is None
+        or price.name != "p"
+        or basis is None
+        or basis.get_text(strip=True) != "+ applicable GST, per event"
+    ):
+        raise SourceFailure("wedding tariff basis changed")
+    match = re.fullmatch(
+        r"₹([1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3})", price.get_text(strip=True)
+    )
+    if match is None:
+        raise SourceFailure("wedding rental amount unavailable")
+    amount = int(match[1].replace(",", "")) * 100
+    if amount > MAX_PAISE:
+        raise SourceFailure("wedding rental amount out of range")
+    return amount, amount
+
+
+CELEBRATION_PARK_TARIFF = TariffSource(
+    "https://planawedding.in/venues/celebration-park/pricing",
+    "https://planawedding.in/robots.txt",
+    "Bengaluru",
+    "Celebration Park",
+    celebration_park_rent,
+)
+
 kolhapur_refresh_lock = asyncio.Lock()
 
 
