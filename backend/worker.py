@@ -28,11 +28,14 @@ from backend.supabase import server_headers, supabase_client
 from backend.telemetry import traced
 from backend.vendor_pricing import (
     GroundingUnavailable,
+    KOLHAPUR_GUEST_RANGE,
+    KOLHAPUR_LISTING,
     PricingLookup,
     VendorPage,
     cached_prices,
     covers_functions,
 )
+from backend.vendor_refresh import refresh_kolhapur_prices
 
 logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 2
@@ -79,13 +82,29 @@ async def vendor_grounding(
     functions = sorted(
         {function for item in run.submissions for function in item.functions}
     )
-    estimates = await cached_prices(
-        database, PricingLookup(city=run.city, functions=functions)
-    )
+    lookup = PricingLookup(city=run.city, functions=functions)
+    estimates = await cached_prices(database, lookup)
     required = {
         function for item in run.submissions for function in item.required_functions
     }
-    return estimates if covers_functions(estimates, required) else None
+    minimum = max(side.minimum_guest_count for side in run.submissions)
+    maximum = min(side.guest_count for side in run.submissions)
+    fits_kolhapur_listing = max(minimum, KOLHAPUR_GUEST_RANGE[0]) <= min(
+        maximum, KOLHAPUR_GUEST_RANGE[1]
+    )
+    if (
+        lookup.city.casefold() == "kolhapur"
+        and fits_kolhapur_listing
+        and not covers_functions(estimates, required)
+    ):
+        await refresh_kolhapur_prices(database)
+        estimates = await cached_prices(database, lookup)
+    eligible = [
+        quote
+        for quote in estimates
+        if quote.source != KOLHAPUR_LISTING or fits_kolhapur_listing
+    ]
+    return eligible if covers_functions(eligible, required) else None
 
 
 ClaimResult = TypeAdapter(ClaimedRun | None)

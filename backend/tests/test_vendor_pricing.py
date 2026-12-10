@@ -1,18 +1,24 @@
 import json
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import httpx
 import pytest
 from pydantic import ValidationError
 
-from backend import vendor_mcp
+from backend import vendor_mcp, worker
+from backend.agents.schemas import VenueEstimate
+from backend.submissions import SideSubmission
 from backend.vendor_pricing import CACHE_PATH, PricingLookup, cached_prices
 from backend.vendor_refresh import (
+    KOLHAPUR_TARIFF,
     REFRESH_PATH,
     ROBOTS,
     SOURCE,
     SourceFailure,
     full_day_rent,
+    kolhapur_hall_rent,
     refresh_prices,
 )
 
@@ -210,3 +216,106 @@ def test_tariff_column_reordering_is_rejected(tariff_page):
     )
     with pytest.raises(SourceFailure, match="tariff columns changed"):
         full_day_rent(changed)
+
+
+@pytest.mark.anyio
+async def test_kolhapur_refresh_uses_only_separate_hall_rental():
+    html = (
+        f"<title>{KOLHAPUR_TARIFF.venue} - wedding venue, Kolhapur</title>"
+        + "".join(
+            f'<div role="button">{event}</div>'
+            for event in (
+                "Wedding ceremony",
+                "Wedding reception",
+                "Sangeet",
+                "Engagement",
+            )
+        )
+        + "".join(
+            f'<div class="UIDotLine__wrap--test"><div><span>{label}</span></div><div>{value}</div></div>'
+            for label, value in (
+                ("Capacity", "160 – 700 people"),
+                ("Seating capacity", "400 people"),
+                ("Possible to rent without food", "Yes, ₹30,000"),
+            )
+        )
+    )
+    assert kolhapur_hall_rent(html) == (3_000_000, 3_000_000)
+    with pytest.raises(SourceFailure, match="event coverage"):
+        kolhapur_hall_rent(html.replace("Sangeet", "Other"))
+    with pytest.raises(SourceFailure, match="seating limits"):
+        kolhapur_hall_rent(html.replace("400 people", "300 people"))
+    with pytest.raises(SourceFailure, match="hall rent"):
+        kolhapur_hall_rent(html.replace("Yes, ₹30,000", "No"))
+    rows = []
+
+    def database(request):
+        if request.url.path.endswith("/claim_vendor_refresh"):
+            return httpx.Response(200, json=0)
+        if request.url.path == CACHE_PATH:
+            rows.extend(json.loads(request.content))
+        return httpx.Response(201)
+
+    def source(request):
+        if str(request.url) == KOLHAPUR_TARIFF.robots:
+            return httpx.Response(200, text="User-agent: *\nDisallow:\n")
+        assert str(request.url) == KOLHAPUR_TARIFF.url
+        return httpx.Response(200, text=html)
+
+    async with (
+        httpx.AsyncClient(
+            base_url="http://db.test", transport=httpx.MockTransport(database)
+        ) as db,
+        httpx.AsyncClient(transport=httpx.MockTransport(source)) as client,
+    ):
+        assert await refresh_prices(db, client, KOLHAPUR_TARIFF) == "updated"
+    assert len(rows) == 4
+    assert all(
+        row["city"] == "Kolhapur" and row["price_low_paise"] == 3_000_000
+        for row in rows
+    )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("guest_limit,priced", [(200, True), (100, False)])
+async def test_uncached_kolhapur_run_refreshes_only_when_listing_fits(
+    monkeypatch, guest_limit, priced
+):
+    now = datetime.now(UTC)
+    quote = VenueEstimate(
+        function="wedding",
+        venue_type=KOLHAPUR_TARIFF.venue,
+        estimated_cost_range_paise=(3_000_000, 3_000_000),
+        source_updated_at=now,
+        source=KOLHAPUR_TARIFF.url,
+        cost_basis="venue_rental",
+    )
+    cache = AsyncMock(side_effect=[[], [quote]])
+    refresh = AsyncMock()
+    monkeypatch.setattr(worker, "cached_prices", cache)
+    monkeypatch.setattr(worker, "refresh_kolhapur_prices", refresh)
+    run = worker.ClaimedRun(
+        negotiation_id=uuid4(),
+        run_id=uuid4(),
+        lease_token=uuid4(),
+        city="KOLHAPUR",
+        grounding=None,
+        rounds=[],
+        submissions=[
+            SideSubmission(
+                side=side,
+                budget_paise=5_000_000,
+                functions=["wedding"],
+                required_functions=["wedding"],
+                guest_count=guest_limit,
+                minimum_guest_count=90,
+                venue_preference="Banquet hall",
+                flexibility_notes=None,
+                submitted_at=now,
+            )
+            for side in ("dulha", "dulhan")
+        ],
+    )
+    async with httpx.AsyncClient() as db:
+        assert await worker.vendor_grounding(db, run) == ([quote] if priced else None)
+    assert refresh.await_count == int(priced)

@@ -1,4 +1,5 @@
 import unicodedata
+from datetime import UTC, datetime
 from typing import Annotated
 
 import httpx
@@ -17,6 +18,9 @@ from backend.scope import outside_scope
 from backend.supabase import server_headers
 
 CACHE_PATH = "/rest/v1/vendor_price_cache"
+KOLHAPUR_LISTING = "https://kolhapur.wedding.net/venues/456707/"
+KOLHAPUR_VENUE = "Supreme Shubharambh Lawns & Banquet Hall"
+KOLHAPUR_GUEST_RANGE = (160, 400)
 
 
 class GroundingUnavailable(RuntimeError):
@@ -106,6 +110,8 @@ async def cached_prices(
         response.raise_for_status()
         page = CachePage.validate_json(response.content)
         for row in page:
+            if row.source == KOLHAPUR_LISTING and row.expires_at <= datetime.now(UTC):
+                continue
             key = (row.venue_type, row.function)
             if key not in quotes:
                 quotes[key] = VenueEstimate(

@@ -14,6 +14,7 @@ from backend.agents.schemas import (
 )
 from backend.contracts import Side
 from backend.submissions import SideSubmission
+from backend.vendor_pricing import KOLHAPUR_GUEST_RANGE, KOLHAPUR_LISTING
 
 # Disable telemetry before CrewAI creates its event listeners.
 os.environ["CREWAI_DISABLE_TELEMETRY"] = "true"
@@ -71,6 +72,12 @@ def proposal_conflicts(
         not any(
             quote.function == function
             and quote.cost_basis == plan.cost_basis
+            and (
+                quote.source != KOLHAPUR_LISTING
+                or KOLHAPUR_GUEST_RANGE[0]
+                <= plan.guest_count
+                <= KOLHAPUR_GUEST_RANGE[1]
+            )
             and quote.estimated_cost_range_paise[0]
             <= allocation
             <= quote.estimated_cost_range_paise[1]
@@ -126,7 +133,15 @@ class NegotiationRoundFlow(Flow):
             "city": city,
             "round_number": self.round_number,
             "submissions": self.positions,
-            "vendor_estimates": [quote.model_dump(mode="json") for quote in grounding],
+            "vendor_estimates": [
+                {
+                    **quote.model_dump(mode="json"),
+                    "allowed_guest_range": list(KOLHAPUR_GUEST_RANGE),
+                }
+                if quote.source == KOLHAPUR_LISTING
+                else quote.model_dump(mode="json")
+                for quote in grounding
+            ],
             "past_rounds": [
                 {
                     "round_number": item.round_number,
@@ -148,7 +163,7 @@ class NegotiationRoundFlow(Flow):
             "Use one cost basis. Venue rental prices cover published hall rent only. "
             "Each budget is that family's total contribution cap across all functions. "
             "Total cost must fit the sum of both caps, and each share must fit its own cap. "
-            "Split shared costs equally. Respect both guest ranges and required functions. "
+            "Split shared costs equally. Respect both families’ guest ranges, any allowed_guest_range on the venue, and the required functions. "
             "If their constraints conflict, propose the closest grounded plan for the sides to consider.",
             self.context,
             MediatorProposal,

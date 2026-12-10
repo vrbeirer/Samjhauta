@@ -25,6 +25,8 @@ With the local Supabase URL and backend secret key configured, run `python -m ba
 
 The free API checks for due refreshes at startup and hourly while awake. A successful refresh makes the next fetch due in seven days. The database admits one job per source at a time. A network or parsing failure retains the previous cache rows and backs off for one to 24 hours, or longer if the source requests it. A robots denial, access block, or redirect suspends the source. After reviewing the source and confirming its rules and terms allow the job, remove its row from `public.vendor_price_refresh` to make the next attempt eligible. Keep the corresponding rows in `public.vendor_price_cache`.
 
+The Kolhapur lookup can refresh an empty cache directly from a public venue listing. It requires a separate hall rent, coverage for all four functions, and a compatible shared guest count within the listing's supported seated range of 160–400. It uses the listed rent for each planned booking as an estimate. Actual dates, taxes, and catering are separate. [Kolhapur venue listing](https://kolhapur.wedding.net/venues/456707/)
+
 Use `python -m backend.vendor_mcp` for an internal stdio MCP server with the same backend settings. Its read-only `lookup_vendor_prices` tool accepts `{"lookup":{"city":"Mumbai","functions":["wedding"],"venue_type":"Banquet hall"}}`. It returns coverage status, integer paise bands, source URLs, fetch times, and expiry dates. The tool and worker read the same cache. The worker saves the initial estimates on the run and uses the proposed venue's estimates from that snapshot in each round. A successful refresh never changes an in-progress run's quotes.
 
 ## Auth setup

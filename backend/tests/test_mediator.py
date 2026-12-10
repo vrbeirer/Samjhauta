@@ -16,6 +16,7 @@ from backend.agents.schemas import (
     VenueEstimate,
 )
 from backend.submissions import SideSubmission
+from backend.vendor_pricing import KOLHAPUR_LISTING, KOLHAPUR_VENUE
 
 
 @pytest.fixture
@@ -198,3 +199,52 @@ async def test_mumbai_budget_respects_both_caps(dulha_budget, dulhan_budget, acc
         tuple(result.side_reactions[side].accepted for side in submissions) == accepted
     )
     assert (result.terminal_state == "ACCEPTED") is all(accepted)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "guest_count,expected", [(200, "ACCEPTED"), (159, None), (401, None)]
+)
+async def test_kolhapur_rental_for_all_functions_respects_seating(
+    guest_count, expected
+):
+    now = datetime.now(UTC)
+    events = ["engagement", "sangeet", "wedding", "reception"]
+    submissions = {
+        side: SideSubmission(
+            side=side,
+            budget_paise=6_000_000,
+            minimum_guest_count=100,
+            guest_count=450,
+            functions=events,
+            required_functions=events,
+            venue_preference="Banquet hall",
+            flexibility_notes=None,
+            submitted_at=now,
+        )
+        for side in ("dulha", "dulhan")
+    }
+    plan = Plan(
+        allocations_paise=dict.fromkeys(events, 3_000_000),
+        total_paise=12_000_000,
+        dulha_contribution_paise=6_000_000,
+        dulhan_contribution_paise=6_000_000,
+        venue_type=KOLHAPUR_VENUE,
+        guest_count=guest_count,
+        cost_basis="venue_rental",
+    )
+    quotes = [
+        VenueEstimate(
+            function=event,
+            venue_type=KOLHAPUR_VENUE,
+            source=KOLHAPUR_LISTING,
+            source_updated_at=now,
+            cost_basis="venue_rental",
+            estimated_cost_range_paise=(3_000_000, 3_000_000),
+        )
+        for event in events
+    ]
+    router = AsyncMock()
+    router.run.return_value = MediatorProposal(plan=plan)
+    result = await mediate_round(router, "Kolhapur", submissions, quotes, [])
+    assert result.terminal_state == expected

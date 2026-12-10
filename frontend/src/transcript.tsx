@@ -66,7 +66,7 @@ function PlanDetails({ plan, negotiation, showFacts = true }: { plan: Plan; nego
 function BookingScope({ plan }: { plan: Plan }) {
   if (plan.cost_basis !== "venue_rental") return null
   const bookings = Object.keys(plan.allocations_paise).length
-  return <p className="caption">Venue rental is billed per function ({bookings} {bookings === 1 ? "booking" : "separate bookings"}). The total covers hall hire. Catering, décor, photography, and transport are separate.</p>
+  return <p className="caption">This estimate uses {bookings} {bookings === 1 ? "hall booking" : "separate hall bookings"} at published rates. Availability, taxes, catering, décor, photography, and transport are separate.</p>
 }
 
 function RoundCard({ round, previous, negotiation, accepted }: { round: Round; previous?: Round; negotiation: Negotiation; accepted: boolean }) {
@@ -227,9 +227,13 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   const missingPrices = outcome?.state === "FLAGGED_GAP" && !rounds.length &&
     outcome.outcome.conflicting_constraints.length === 1 && outcome.outcome.conflicting_constraints[0] === "venue"
   const accepted = outcome?.state === "ACCEPTED"
-  const guestGap = outcome?.state === "FLAGGED_GAP" && outcome.outcome.explanation === "The guest ranges do not overlap."
-  const resultTitle = accepted ? "Wedding plan found" : missingPrices ? "A venue quote is needed"
-    : guestGap ? "The guest counts don’t overlap" : "No plan fits both families yet"
+  const minimumGuests = Math.max(...negotiation.submissions.map(side => side.minimum_guest_count))
+  const maximumGuests = Math.min(...negotiation.submissions.map(side => side.guest_count))
+  const guestGap = outcome?.state === "FLAGGED_GAP" &&
+    (outcome.outcome.explanation === "The guest ranges do not overlap." ||
+      (missingPrices && negotiation.submissions.length === 2 && minimumGuests > maximumGuests))
+  const resultTitle = accepted ? "Wedding plan found" : guestGap ? "The guest counts don’t overlap"
+    : missingPrices ? "Venue prices are unavailable" : "No plan fits both families yet"
 
   return <section className="transcript" aria-label="Negotiation transcript">
     {outcome ? <article className="card stack final-outcome" data-result={accepted ? "accepted" : "review"}>
@@ -241,11 +245,12 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
         </div>
       </header>
       {accepted ? <p>This plan fits both families’ submitted limits.</p> : missingPrices ? <p>
-        Samjhauta couldn’t find a full venue quote in {negotiation.city}, so this attempt finished without a priced plan.
+        {guestGap && <>One family needs at least {minimumGuests.toLocaleString("en-IN")} guests and the other allows at most {maximumGuests.toLocaleString("en-IN")}. </>}
+        Samjhauta couldn’t find published venue prices that fit this plan in {negotiation.city}, so this attempt finished without a priced plan.
       </p> : <p>{guestGap ? "Neither family’s submitted guest range includes a number the other can accept."
         : "We couldn’t find a proposal within both families’ submitted limits."}</p>}
 
-      {missingPrices && <p className="result-next-step"><strong>Next step</strong> Ask the venue for a quote that covers your guest count and each function.</p>}
+      {missingPrices && <p className="result-next-step"><strong>Next step</strong> Compare your submissions or revise your choices. You can still review where both families agree.</p>}
       <div className="result-actions">
         {missingPrices && <Button asChild><a href="#planning-summary">See what you can plan <ArrowDown size={16} aria-hidden="true" /></a></Button>}
         {!accepted && <Button type="button" variant={missingPrices ? "outline" : "default"} disabled={actionPending !== null}

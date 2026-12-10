@@ -1,7 +1,9 @@
 import asyncio
 import logging
 import re
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Literal, get_args
@@ -14,7 +16,12 @@ from pydantic import AwareDatetime, BaseModel, TypeAdapter, ValidationError
 from backend.agents.schemas import MAX_PAISE
 from backend.contracts import WeddingFunction
 from backend.supabase import server_headers, supabase_client
-from backend.vendor_pricing import CACHE_PATH
+from backend.vendor_pricing import (
+    CACHE_PATH,
+    KOLHAPUR_GUEST_RANGE,
+    KOLHAPUR_LISTING,
+    KOLHAPUR_VENUE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +123,71 @@ def full_day_rent(html: str) -> tuple[int, int]:
     return min(prices.values()), max(prices.values())
 
 
+@dataclass(frozen=True)
+class TariffSource:
+    url: str
+    robots: str
+    city: str
+    venue: str
+    price_range: Callable[[str], tuple[int, int]]
+
+
+def kolhapur_hall_rent(html: str) -> tuple[int, int]:
+    page = BeautifulSoup(html, "html.parser")
+    title = page.find("title")
+    if (
+        title is None
+        or title.get_text(" ", strip=True)
+        != f"{KOLHAPUR_VENUE} - wedding venue, Kolhapur"
+    ):
+        raise SourceFailure("listing venue changed")
+    for event in ("Wedding ceremony", "Wedding reception", "Sangeet", "Engagement"):
+        if page.find(attrs={"role": "button"}, string=event) is None:
+            raise SourceFailure("listing event coverage changed")
+
+    def value(label: str) -> str:
+        matches = page.find_all("span", string=label)
+        if len(matches) != 1:
+            raise SourceFailure("listing price or capacity labels changed")
+        row = matches[0].find_parent("div", class_=re.compile("^UIDotLine__wrap--"))
+        if row is None:
+            raise SourceFailure("listing row changed")
+        return (
+            " ".join(row.get_text(" ", strip=True).split()).removeprefix(label).strip()
+        )
+
+    capacity = re.fullmatch(r"([0-9]+) [–-] ([0-9]+) people", value("Capacity"))
+    seating = re.fullmatch(r"([0-9]+) people", value("Seating capacity"))
+    if (
+        not capacity
+        or not seating
+        or (int(capacity[1]), min(int(capacity[2]), int(seating[1])))
+        != KOLHAPUR_GUEST_RANGE
+    ):
+        raise SourceFailure("listing seating limits changed")
+    rent = re.fullmatch(
+        r"Yes, ₹([1-9][0-9]{0,2}(?:,[0-9]{3}){1,3})",
+        value("Possible to rent without food"),
+    )
+    if not rent:
+        raise SourceFailure("separate hall rent unavailable")
+    amount = int(rent[1].replace(",", "")) * 100
+    if amount > MAX_PAISE:
+        raise SourceFailure("listing rent out of range")
+    return amount, amount
+
+
+MUMBAI_TARIFF = TariffSource(SOURCE, ROBOTS, "Mumbai", "Banquet hall", full_day_rent)
+KOLHAPUR_TARIFF = TariffSource(
+    KOLHAPUR_LISTING,
+    "https://kolhapur.wedding.net/robots.txt",
+    "Kolhapur",
+    KOLHAPUR_VENUE,
+    kolhapur_hall_rent,
+)
+kolhapur_refresh_lock = asyncio.Lock()
+
+
 def retry_time(now: datetime, failures: int, retry_after: str | None) -> datetime:
     backoff = now + timedelta(hours=min(24, 2 ** min(failures - 1, 5)))
     if retry_after:
@@ -133,11 +205,15 @@ def retry_time(now: datetime, failures: int, retry_after: str | None) -> datetim
 
 
 async def refresh_prices(
-    database: httpx.AsyncClient, source_client: httpx.AsyncClient
+    database: httpx.AsyncClient,
+    source_client: httpx.AsyncClient,
+    tariff: TariffSource = MUMBAI_TARIFF,
 ) -> RefreshResult:
     headers = server_headers()
     claimed = await database.post(
-        "/rest/v1/rpc/claim_vendor_refresh", headers=headers, json={"p_source": SOURCE}
+        "/rest/v1/rpc/claim_vendor_refresh",
+        headers=headers,
+        json={"p_source": tariff.url},
     )
     claimed.raise_for_status()
     prior_failures = ClaimResult.validate_json(claimed.content)
@@ -147,14 +223,14 @@ async def refresh_prices(
     upsert_headers = {**headers, "Prefer": "resolution=merge-duplicates"}
     try:
         async with asyncio.timeout(25):
-            robots_text = await source_text(source_client, ROBOTS)
+            robots_text = await source_text(source_client, tariff.robots)
             if not re.search(r"^\s*user-agent\s*:", robots_text, re.I | re.M):
                 raise SourceFailure("robots rules unavailable")
-            robots = RobotFileParser(ROBOTS)
+            robots = RobotFileParser(tariff.robots)
             robots.parse(robots_text.splitlines())
-            if not robots.can_fetch(USER_AGENT, SOURCE):
+            if not robots.can_fetch(USER_AGENT, tariff.url):
                 raise SourceFailure("robots disallows tariff path", blocked=True)
-            low, high = full_day_rent(await source_text(source_client, SOURCE))
+            low, high = tariff.price_range(await source_text(source_client, tariff.url))
     except (httpx.RequestError, TimeoutError, SourceFailure) as error:
         reason = (
             str(error) if isinstance(error, SourceFailure) else type(error).__name__
@@ -168,7 +244,7 @@ async def refresh_prices(
             suspended=blocked,
         )
         result = "suspended" if blocked else "deferred"
-        logger.warning("Vendor refresh %s for %s (%s)", result, SOURCE, reason)
+        logger.warning("Vendor refresh %s for %s (%s)", result, tariff.url, reason)
     else:
         now = datetime.now(UTC)
         state = RefreshState(next_attempt_at=now + REFRESH_INTERVAL)
@@ -177,10 +253,10 @@ async def refresh_prices(
             headers=upsert_headers,
             json=[
                 {
-                    "city": "Mumbai",
+                    "city": tariff.city,
                     "function": function,
-                    "venue_type": "Banquet hall",
-                    "source": SOURCE,
+                    "venue_type": tariff.venue,
+                    "source": tariff.url,
                     "price_low_paise": low,
                     "price_high_paise": high,
                     "fetched_at": now.isoformat(),
@@ -192,15 +268,23 @@ async def refresh_prices(
         )
         saved.raise_for_status()
         result = "updated"
-        logger.info("Refreshed vendor pricing from %s", SOURCE)
+        logger.info("Refreshed vendor pricing from %s", tariff.url)
 
     saved_state = await database.post(
         REFRESH_PATH,
         headers=upsert_headers,
-        json={"source": SOURCE, **state.model_dump(mode="json")},
+        json={"source": tariff.url, **state.model_dump(mode="json")},
     )
     saved_state.raise_for_status()
     return result
+
+
+async def refresh_kolhapur_prices(database: httpx.AsyncClient) -> RefreshResult:
+    async with (
+        kolhapur_refresh_lock,
+        httpx.AsyncClient(timeout=10, trust_env=False) as source_client,
+    ):
+        return await refresh_prices(database, source_client, KOLHAPUR_TARIFF)
 
 
 async def main() -> None:
@@ -209,6 +293,7 @@ async def main() -> None:
         httpx.AsyncClient(timeout=10, trust_env=False) as source_client,
     ):
         await refresh_prices(database, source_client)
+        await refresh_kolhapur_prices(database)
 
 
 async def serve() -> None:
