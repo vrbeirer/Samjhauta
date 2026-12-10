@@ -26,11 +26,39 @@
   border: 1px solid var(--gold-foil);
   border-radius: 50%;
 }
-.wedding-status { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 80px; padding: 12px; color: var(--muted); }
-.wedding-status svg { width: 30px; color: var(--accent); }
+.initial-loading { padding: 64px 16px; }
+.wedding-status {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 28rem);
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--muted);
+}
+.workspace-loading-label { display: flex; align-items: center; gap: 12px; }
+.workspace-loading-label svg { flex: none; width: 24px; color: var(--accent); }
+.loading-track { height: 4px; overflow: hidden; border-radius: 999px; background: var(--surface-strong); }
+.loading-track::after {
+  content: "";
+  display: block;
+  width: 30%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
 .workspace-motif { width: 28px; color: var(--accent); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .wedding-status svg { animation: art-turn 5s linear infinite; }
-  @keyframes art-turn { to { transform: rotate(360deg); } }
+  .working-icon { animation: work-turn 1s linear infinite; }
+  .loading-track::after { animation: loading-sweep 1.6s var(--ease) infinite; }
+  @keyframes work-turn { to { transform: rotate(360deg); } }
+  @keyframes loading-sweep { from { transform: translateX(-105%); } to { transform: translateX(340%); } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-track::after { width: 100%; opacity: .55; }
 }

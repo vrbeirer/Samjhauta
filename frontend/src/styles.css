@@ -76,7 +76,6 @@ textarea.control { resize: vertical; }
 .notice { padding: 12px; background: var(--surface); border-radius: 8px; overflow-wrap: anywhere; }
 .notice-error { display: flex; align-items: flex-start; gap: .65rem; color: var(--error); background: var(--error-surface); }
 .notice-error svg { width: 20px; margin-top: 2px; }
-.skeleton { width: 100%; min-height: 80px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .empty-state { display: grid; gap: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 16px; }
 .plans-list li + li { border-top: 1px solid var(--border); }
 .plans-list a { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; gap: 8px; }
@@ -105,9 +104,48 @@ textarea.control { resize: vertical; }
 
 .transcript, .transcript-rounds { display: grid; gap: 16px; }
 .transcript { margin-bottom: 24px; }
-.live-progress > .button, .final-outcome > .button { justify-self: start; }
-.live-progress [role="status"] { font-weight: 600; color: var(--primary); }
-.final-outcome { border-color: var(--gold-foil); background: var(--surface); }
+.negotiation-progress, .final-outcome { background: var(--card); border-color: var(--gold-foil); }
+.progress-heading { display: flex; align-items: flex-start; gap: 16px; }
+.progress-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.progress-heading h2 { font-size: clamp(1.5rem, 4vw, 2rem); }
+.progress-heading p { margin-top: 4px; }
+.result-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  color: var(--primary);
+  background: var(--surface-strong);
+  border-radius: 50%;
+}
+[data-result="review"] .result-symbol { color: var(--gold-ink); background: var(--gold-soft); }
+.result-label { color: var(--primary); font-size: .875rem; font-weight: 600; }
+[data-result="review"] .result-label { color: var(--gold-ink); }
+.result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.result-details { border-top: 1px solid var(--border); padding-top: 20px; scroll-margin-top: 24px; }
+.result-details > h3 { font: 600 1.35rem/1.3 var(--display); }
+.result-next-step { display: grid; gap: 4px; padding: 12px 16px; border-radius: 10px; background: var(--surface); }
+.negotiation-steps { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 4px; }
+.negotiation-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: .8125rem;
+}
+.negotiation-steps [data-complete] { color: var(--primary); }
+.negotiation-steps [aria-current="step"] { background: var(--surface); color: var(--primary); border-color: var(--control-border); font-weight: 600; }
+.negotiation-steps [aria-current="step"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--primary); }
+@media (max-width: 35rem) {
+  .negotiation-steps { grid-template-columns: minmax(0, 1fr); }
+  .progress-heading { gap: 12px; }
+  .result-symbol { width: 38px; height: 38px; }
+  .result-symbol svg { width: 20px; }
+}
 .round-badge { justify-self: start; padding: 4px 12px; border: 1px solid var(--gold-foil); border-radius: 999px; color: var(--gold-ink); background: var(--gold-soft); }
 .round-summary { display: grid; gap: .7rem; }
 .round-summary dt { color: var(--muted); font-weight: 600; font-size: .875rem; }
@@ -127,8 +165,6 @@ textarea.control { resize: vertical; }
 .shared-ready, .family-comparison header > p, .transcript-jump { display: flex; align-items: center; gap: 8px; }
 .shared-ready { color: var(--muted); }
 .shared-ready svg { color: var(--primary); }
-.shared-workspace .live-progress { border-color: var(--gold-foil); }
-.shared-workspace .live-progress [role="status"] { font-size: 1.125rem; }
 .transcript-jump { width: fit-content; min-height: 44px; color: var(--primary); font-weight: 600; text-underline-offset: 4px; }
 .transcript-jump:hover { text-decoration: underline; }
 .family-comparison { scroll-margin-top: 24px; }
@@ -185,8 +221,6 @@ textarea.control { resize: vertical; }
   .workspace-nav a { flex: 1; }
 }
 
-.progress-caption { display: flex; align-items: center; gap: .5rem; }
-.progress-caption svg { width: 20px; flex: none; color: var(--accent); }
 
 .auth-mobile-motif { display: none; }
 @media (max-width: 35rem) {

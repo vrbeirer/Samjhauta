@@ -48,5 +48,8 @@ export function MandapCrown() {
 }
 
 export function WeddingStatus({ label }: { label: string }) {
-  return <div className="wedding-status" role="status"><Flower /><span>{label}</span></div>
+  return <div className="wedding-status" role="status">
+    <div className="workspace-loading-label"><Flower /><span>{label}…</span></div>
+    <div className="loading-track" aria-hidden="true" />
+  </div>
 }

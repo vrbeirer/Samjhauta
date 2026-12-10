@@ -74,7 +74,7 @@ export const stateName: Record<State, string> = {
   VENDOR_GROUNDING: "Checking prices",
   NEGOTIATING: "Negotiation in progress",
   ACCEPTED: "Plan accepted",
-  FLAGGED_GAP: "Unreconciled",
+  FLAGGED_GAP: "Needs review",
 }
 
 export class ApiError extends Error {

@@ -358,11 +358,11 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
           {!shared && <p className="muted">{submitted
             ? "Waiting for the other family. You can edit your answers until they submit."
             : "Set your family’s budget, guest range, and wedding preferences."}</p>}
-          {shared && <p className="shared-ready"><Check size={16} aria-hidden="true" /> {participantName(negotiation, negotiation.side)} · Both families submitted</p>}
+          {shared && <p className="shared-ready"><Check size={16} aria-hidden="true" /> Both families submitted</p>}
           {negotiation.previous_attempt_id && <a className="prior-attempt-link"
             href={`/negotiations/${negotiation.previous_attempt_id}`}>View previous attempt</a>}
         </div>
-        <Button type="button" variant="outline" onClick={refresh} disabled={busy}><RefreshCw size={16} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh status"}</Button>
+        <Button type="button" variant="outline" onClick={refresh} disabled={busy}><RefreshCw className={busy ? "working-icon" : undefined} size={16} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh status"}</Button>
       </div>
       {!shared ?
         <div className="workspace-grid">

@@ -141,7 +141,7 @@ test("an invite shows its host and the assigned side before sign-in", async ({ p
   await expect(page.getByText("Your role: Dulhan’s side")).toBeVisible()
 })
 
-test("a missing venue quote shows a provisional negotiation and allows a revision", async ({ page }) => {
+test("missing venue prices show a finished result with a next step", async ({ page }) => {
   const id = "529a9d25-45de-4ef2-b5c3-d3c4e1cca5b8"
   const next = "7a054516-a444-4c3b-82b2-4e86b3d95f4b"
   const root = `**/api/v1/negotiations/${id}`
@@ -171,7 +171,11 @@ test("a missing venue quote shows a provisional negotiation and allows a revisio
   }))
   await page.route(`${root}/attempts`, route => route.fulfill({ status: 201, json: { negotiation_id: next } }))
   await page.goto(`/negotiations/${id}/shared`)
-  const proposal = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Provisional negotiation" }) })
+  const proposal = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "A venue quote is needed" }) })
+  await expect(proposal.getByRole("status")).toHaveText("Attempt complete")
+  await expect(proposal).toContainText("finished without a priced plan")
+  await expect(proposal).toContainText("Ask the venue for a quote")
+  await expect(page.locator(".loading-track")).toHaveCount(0)
   await expect(proposal).toContainText("100–130")
   await expect(proposal).toContainText("Start with Wedding")
   await expect(proposal).toContainText("Ask the other family to confirm Reception")
@@ -179,7 +183,7 @@ test("a missing venue quote shows a provisional negotiation and allows a revisio
   await expect(proposal).toContainText("₹2,65,000")
   await expect(proposal).toContainText("exceeds the combined budget by ₹85,000")
   await expect(proposal).not.toContainText("₹₹")
-  await proposal.getByRole("button", { name: "Revise the proposal" }).click()
+  await proposal.getByRole("button", { name: "Revise your choices" }).click()
   await expect(page).toHaveURL(new RegExp(`/negotiations/${next}$`))
 })
 
@@ -269,7 +273,9 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(owner.getByRole("button", { name: "Save changes" })).toHaveCount(0)
 
     const transcript = guest.getByRole("region", { name: "Negotiation transcript" })
-    await expect(transcript.getByRole("status")).toHaveText("Waiting for price checks", { timeout: 10000 })
+    await expect(transcript.getByRole("heading", { name: "Checking venue prices" })).toBeVisible({ timeout: 10000 })
+    await expect(transcript.locator("[aria-current=step]")).toHaveText("Check venue prices")
+    await expect(transcript.locator(".working-icon")).toBeVisible()
     const root = new URL("../../", import.meta.url)
     const venv = fileURLToPath(new URL(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python", root))
     const python = process.env.SAMJHAUTA_TEST_PYTHON || (existsSync(venv) ? venv : "python")
@@ -277,14 +283,14 @@ test("two verified families submit privately, watch a live negotiation, and star
     processing = run(python, ["-m", "supabase.tests.browser_worker", negotiationId], { cwd: fileURLToPath(root), timeout: 45000 })
     const firstRound = expect(transcript.getByRole("heading", { name: "Round 1", exact: true })).toBeVisible({ timeout: 35000 })
     await Promise.race([firstRound, processing.then(() => firstRound)])
-    await expect(transcript.getByRole("status")).toHaveText("Round 2 is in progress")
+    await expect(transcript.getByRole("heading", { name: "Reviewing plans · Round 2" })).toBeVisible()
     await processing
-    await expect(transcript.getByRole("heading", { name: "What kept the plans apart" })).toBeVisible()
+    await expect(transcript.getByRole("heading", { name: "The guest counts don’t overlap" })).toBeVisible()
     await expect(owner.getByRole("heading", { name: "Round 4", exact: true })).toBeVisible()
     await expect(transcript.getByText("The guest ranges do not overlap.", { exact: true }).first()).toBeVisible()
     await guest.reload()
     await expect(transcript.locator(".round-badge")).toHaveText(["Round 4", "Round 3", "Round 2", "Round 1"])
-    await guest.getByRole("button", { name: "Start a fresh attempt" }).click()
+    await guest.getByRole("button", { name: "Revise your choices" }).click()
     await expect(guest.getByRole("link", { name: "View previous attempt" })).toHaveAttribute("href", `/negotiations/${negotiationId}`)
     successorId = new URL(guest.url()).pathname.split("/").at(-1)!
     await expect(guest.getByLabel("Maximum contribution (₹)")).toHaveValue("100000")

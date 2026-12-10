@@ -1,9 +1,8 @@
-import { ArrowDown, ListChecks } from "lucide-react"
+import { ArrowDown, Check, CircleAlert, ClipboardList, LoaderCircle } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { api, apiUrl, ApiError, message, rupees, participantName, stateName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
+import { api, apiUrl, ApiError, message, rupees, participantName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
 import { ProvisionalPlan } from "./provisional-plan"
 import { Button, ErrorMessage } from "./ui"
-import { Flower } from "./wedding-art"
 
 const constraintLabel = { budget: "Contribution limits", functions: "Required functions", guest_count: "Guest count", venue: "Venue and pricing" }
 
@@ -100,6 +99,36 @@ function RoundCard({ round, previous, negotiation, accepted }: { round: Round; p
   </li>
 }
 
+function NegotiationProgress({ progress, reconnecting }: { progress: LiveState; reconnecting: boolean }) {
+  const comparing = progress.state === "NEGOTIATING"
+  const checking = progress.state === "VENDOR_GROUNDING"
+  const openingResult = progress.state === "ACCEPTED" || progress.state === "FLAGGED_GAP"
+  const title = reconnecting ? "Reconnecting…"
+    : openingResult ? "Opening your result…"
+    : comparing ? `Reviewing plans · Round ${progress.round_number ?? 1}`
+    : checking ? "Checking venue prices" : "Getting both submissions ready"
+  const description = reconnecting ? "We’ll keep trying. Your submissions and any completed rounds are saved."
+    : openingResult ? "Loading the saved outcome and any completed rounds."
+    : comparing ? "Each proposal will appear below as soon as it’s ready."
+    : checking ? "We’re looking for prices for your city and selected functions. This page updates automatically."
+    : "Both submissions are saved. This page updates automatically."
+
+  return <div className="card stack negotiation-progress">
+    <div className="progress-heading">
+      <span className="result-symbol"><LoaderCircle className="working-icon" size={24} aria-hidden="true" /></span>
+      <div><h2 aria-live="polite">{title}</h2><p className="muted">{description}</p></div>
+    </div>
+    {!openingResult && <ol className="negotiation-steps" aria-label="Negotiation progress">
+      <li data-complete="true"><Check size={16} aria-hidden="true" /> Both families submitted</li>
+      <li data-complete={comparing ? "true" : undefined} aria-current={checking ? "step" : undefined}>
+        {comparing && <Check size={16} aria-hidden="true" />} Check venue prices
+      </li>
+      <li aria-current={comparing ? "step" : undefined}>Review plans</li>
+    </ol>}
+    <div className="loading-track" aria-hidden="true" />
+  </div>
+}
+
 export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   negotiation: Negotiation
   token: string
@@ -112,7 +141,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [connection, setConnection] = useState<"connecting" | "connected" | "reconnecting" | "closed">("connecting")
   const [error, setError] = useState("")
-  const [busy, setBusy] = useState(false)
+  const [actionPending, setActionPending] = useState<"start" | "attempts" | null>(null)
   const [streamVersion, setStreamVersion] = useState(0)
   const cursor = useRef(0)
   const terminal = useRef(false)
@@ -171,7 +200,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   }, [id, token, onUnavailable, streamVersion])
 
   async function requestAction(action: "start" | "attempts") {
-    setBusy(true)
+    setActionPending(action)
     setError("")
     try {
       const result = await api<{ negotiation_id?: string }>(token, `/negotiations/${id}/${action}`, { method: "POST" })
@@ -187,58 +216,78 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
           : "You’ve reached the hourly request limit. Try again later."
         : message(error))
     } finally {
-      setBusy(false)
+      setActionPending(null)
     }
   }
 
   if (connection === "closed") return <ErrorMessage error="The transcript is unavailable. Sign in again or return to your negotiations." />
 
-  const current = progress.round_number ?? 1
-  const provisional = outcome?.state === "FLAGGED_GAP" && !rounds.length
-  const running = !progress.run_budget_exhausted && !progress.run_retryable &&
-    progress.state !== "ACCEPTED" && progress.state !== "FLAGGED_GAP"
-  return <section className="transcript" aria-labelledby="transcript-title">
-    <header className="card stack live-progress">
-      <div className="section-heading">
-        <ListChecks size={22} aria-hidden="true" />
-        <h2 id="transcript-title">Negotiation transcript</h2>
+  const paused = (progress.run_budget_exhausted || progress.run_retryable) && !outcome
+  const pausedByProviders = progress.run_budget_exhausted && progress.run_retryable
+  const missingPrices = outcome?.state === "FLAGGED_GAP" && !rounds.length &&
+    outcome.outcome.conflicting_constraints.length === 1 && outcome.outcome.conflicting_constraints[0] === "venue"
+  const accepted = outcome?.state === "ACCEPTED"
+  const guestGap = outcome?.state === "FLAGGED_GAP" && outcome.outcome.explanation === "The guest ranges do not overlap."
+  const resultTitle = accepted ? "Wedding plan found" : missingPrices ? "A venue quote is needed"
+    : guestGap ? "The guest counts don’t overlap" : "No plan fits both families yet"
+
+  return <section className="transcript" aria-label="Negotiation transcript">
+    {outcome ? <article className="card stack final-outcome" data-result={accepted ? "accepted" : "review"}>
+      <header className="progress-heading">
+        <span className="result-symbol">{accepted ? <Check size={24} aria-hidden="true" /> : <ClipboardList size={24} aria-hidden="true" />}</span>
+        <div>
+          <p className="result-label" role="status">{accepted ? "Plan ready" : "Attempt complete"}</p>
+          <h2>{resultTitle}</h2>
+        </div>
+      </header>
+      {accepted ? <p>This plan fits both families’ submitted limits.</p> : missingPrices ? <p>
+        Samjhauta couldn’t find a full venue quote in {negotiation.city}, so this attempt finished without a priced plan.
+      </p> : <p>{guestGap ? "Neither family’s submitted guest range includes a number the other can accept."
+        : "We couldn’t find a proposal within both families’ submitted limits."}</p>}
+
+      {missingPrices && <p className="result-next-step"><strong>Next step</strong> Ask the venue for a quote that covers your guest count and each function.</p>}
+      <div className="result-actions">
+        {missingPrices && <Button asChild><a href="#planning-summary">See what you can plan <ArrowDown size={16} aria-hidden="true" /></a></Button>}
+        {!accepted && <Button type="button" variant={missingPrices ? "outline" : "default"} disabled={actionPending !== null}
+          onClick={() => void requestAction("attempts")}>
+          {actionPending === "attempts" && <LoaderCircle className="working-icon" size={16} aria-hidden="true" />}
+          {actionPending === "attempts" ? "Opening a new attempt…" : "Revise your choices"}
+        </Button>}
+        <a className="transcript-jump" href="#family-submissions">Compare family submissions <ArrowDown size={16} aria-hidden="true" /></a>
       </div>
-      <div role="status" aria-live="polite">
-        {connection === "reconnecting" ? "Reconnecting to the transcript…" :
-          progress.run_budget_exhausted || progress.run_retryable ? "We couldn’t continue the negotiation right now." :
-          progress.state === "NEGOTIATING" ? `Round ${current} is in progress` :
-          progress.state === "VENDOR_GROUNDING" ? "Waiting for price checks" :
-          provisional ? "Provisional terms ready · full quote pending" : stateName[progress.state]}
-      </div>
-      {running && <p className="progress-caption muted"><Flower />{progress.state === "NEGOTIATING"
-        ? "We’ll post each proposal here as soon as it’s ready."
-        : "We’re checking venue prices for your selected functions."}</p>}
-      {progress.run_retryable && progress.run_budget_exhausted && !outcome && <div className="stack">
-        <p className="muted">Your submissions and completed rounds are saved. You can try again from the last completed step.</p>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void requestAction("start")}>Resume negotiation</Button>
-      </div>}
-      {progress.run_retryable && !progress.run_budget_exhausted && !outcome &&
-        <p className="muted">Your submissions are saved. You can return to this plan from your negotiation history.</p>}
       <ErrorMessage error={error} />
-      <a className="transcript-jump" href="#family-submissions">Compare family submissions <ArrowDown size={16} aria-hidden="true" /></a>
-    </header>
-    {outcome && <article className="card stack final-outcome">
-      <h2>{outcome.state === "ACCEPTED" ? "Agreed wedding plan" : provisional ? "Provisional negotiation" : "What kept the plans apart"}</h2>
-      {outcome.state === "ACCEPTED" ? <PlanDetails plan={outcome.outcome} negotiation={negotiation} /> : provisional ? <>
-        <p>Here’s a starting proposal based on both submissions. A complete quote for the hall and requested functions is still needed to check affordability and run the priced negotiation rounds.</p>
-        <ProvisionalPlan negotiation={negotiation} />
-        <p className="muted">If either family wants to revise its limits or preferences, start a fresh attempt. Both families can review their previous answers before submitting again.</p>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void requestAction("attempts")}>{busy ? "Opening attempt…" : "Revise the proposal"}</Button>
-      </> : <>
-        <p>{outcome.outcome.explanation === "The guest ranges do not overlap." ? outcome.outcome.explanation : "Review the unresolved items before starting a revised proposal."}</p>
-        <ul className="constraint-list">{outcome.outcome.conflicting_constraints.map(item => <li key={item}>{constraintLabel[item]}</li>)}</ul>
-        <p className="muted">A fresh attempt lets each side review and edit its last submission. This transcript stays available.</p>
-        <Button type="button" disabled={busy} onClick={() => void requestAction("attempts")}>{busy ? "Opening attempt…" : "Start a fresh attempt"}</Button>
-      </>}
-    </article>}
-    {rounds.length > 0 && <ol className="transcript-rounds">
-      {[...rounds].reverse().map((round, index) => <RoundCard key={round.round_number} round={round}
-        previous={rounds[rounds.length - index - 2]} negotiation={negotiation} accepted={index === 0 && outcome?.state === "ACCEPTED"} />)}
-    </ol>}
+
+      {accepted ? <PlanDetails plan={outcome.outcome} negotiation={negotiation} /> : missingPrices ?
+        <div className="stack result-details" id="planning-summary">
+          <h3>What you can plan now</h3>
+          <ProvisionalPlan negotiation={negotiation} />
+          <p className="muted">If either family changes its choices, this attempt will stay in your history.</p>
+        </div> : <div className="stack result-details">
+          <div><h3>What needs to change</h3>
+            <ul className="constraint-list">{outcome.outcome.conflicting_constraints.map(item => <li key={item}>{constraintLabel[item]}</li>)}</ul></div>
+          <p>Review both submissions, then revise your choices in a new attempt. This result stays in your history.</p>
+        </div>}
+    </article> : paused ? <div className="card stack negotiation-progress" data-result="review">
+      <div className="progress-heading">
+        <span className="result-symbol"><CircleAlert size={24} aria-hidden="true" /></span>
+        <div><h2 aria-live="polite">Negotiation paused</h2><p className="muted">Your submissions and any completed rounds are saved.</p></div>
+      </div>
+      <div className="result-actions">
+        {pausedByProviders && <Button type="button" variant="outline" disabled={actionPending !== null} onClick={() => void requestAction("start")}>
+          {actionPending === "start" && <LoaderCircle className="working-icon" size={16} aria-hidden="true" />}
+          {actionPending === "start" ? "Resuming…" : "Resume negotiation"}
+        </Button>}
+        <a className="transcript-jump" href="#family-submissions">Compare family submissions <ArrowDown size={16} aria-hidden="true" /></a>
+      </div>
+      <ErrorMessage error={error} />
+    </div> : <NegotiationProgress progress={progress} reconnecting={connection === "reconnecting"} />}
+
+    {rounds.length > 0 && <section className="stack" aria-labelledby="round-history-title">
+      <h2 id="round-history-title">Negotiation rounds</h2>
+      <ol className="transcript-rounds">
+        {[...rounds].reverse().map((round, index) => <RoundCard key={round.round_number} round={round}
+          previous={rounds[rounds.length - index - 2]} negotiation={negotiation} accepted={index === 0 && accepted} />)}
+      </ol>
+    </section>}
   </section>
 }
