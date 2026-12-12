@@ -20,7 +20,7 @@ curl --fail http://127.0.0.1:18000/health
 
 Use `/health` for the Render HTTP probe. Set `FRONTEND_ORIGIN` to the canonical HTTPS Vercel origin. Set `TRUSTED_INGRESS_NETWORKS` only to verified socket peers on the public ingress path. The Docker entrypoint disables Uvicorn's generic forwarded-header handling. The API uses `CF-Connecting-IP` only from configured peers, and otherwise uses the socket peer. Render private-network requests can bypass Cloudflare. Verify the peer allowlist and quotas with two real clients before accepting public submissions. [Render ingress guidance](https://render.com/articles/host-pocketbase-on-render)
 
-Use the Supabase server key on Render only. Use a free-tier Groq key. The optional backend settings GEMINI_API_KEY, OPENROUTER_API_KEY, and NVIDIA_API_KEY enable the corresponding fallback routes when approved for free use and appropriate for family data. Existing app limits are five new negotiations per account per 24 hours, ten combined start and submission requests per IP per hour, four rounds per new negotiation, and 12 provider attempts per round. Keep the Render workspace without a payment method so exhausted usage allowances pause service instead of incurring charges. [Render billing behavior](https://render.com/docs/faq#all-of-my-services-run-on-free-instances-can-i-still-be-billed)
+Use the Supabase server key on Render only. The deterministic worker requires no model credentials. A legacy rollback may use the existing free Groq configuration. App limits are five new negotiations per account per 24 hours and ten combined start and submission requests per IP per hour. Keep the Render workspace without a payment method so exhausted usage allowances pause service instead of incurring charges. [Render billing behavior](https://render.com/docs/faq#all-of-my-services-run-on-free-instances-can-i-still-be-billed)
 
 ## Vercel
 
@@ -28,6 +28,23 @@ Import the GitHub repository with `frontend` as the root, `main` as the producti
 
 ## Release verification
 
-Use synthetic accounts and separate browser sessions. Check HTTPS, health, allowed and denied CORS preflights, Google login, email signup and verification, password recovery, and separate client rate limits. Confirm one family can invite the other, submit privately, watch live rounds, and view the outcome. Verify the vendor refresh and purge job run histories. Check the response and log metadata for secret redaction.
+Use synthetic accounts and separate browser sessions. Check HTTPS, health, allowed and denied CORS preflights, Google login, email signup and verification, password recovery, and separate client rate limits. Confirm one family can invite the other, submit privately, follow real execution status, and view the same outcome as the other family. Verify the vendor refresh and purge job run histories. Check the response and log metadata for secret redaction.
 
 GitHub Actions records lint, database policy checks, full Python tests, negotiation outcomes, dependency audits, and the frontend build. [Samjhauta CI history](https://github.com/vrbeirer/Samjhauta/actions/workflows/ci.yml)
+
+## Production upgrade operations
+
+Apply the additive Supabase migration before deploying the API and frontend. Jobs wait for the Free web service to wake. Leave automatic keep-alive checks off. Render documents roughly one minute to wake and a shared allowance of 750 Free instance hours per workspace per month. Check `/health` manually for liveness. [Render Free limits](https://render.com/docs/free)
+
+- Set a unique `SAMJHAUTA_OPERATOR_TOKEN` of at least 32 random characters in Render. Send it as an Authorization Bearer header to `GET /internal/status`. The route returns queue depth, the last claim, retry count and up to ten redacted error events. Keep the token in the operator’s secret manager.
+- Read the 30-day funnel via `select * from public.negotiation_funnel;` in the Supabase SQL editor. It counts creation, first submission, frozen submissions and each result type. Feedback is private to service operators and expires with the containing negotiation when it is purged.
+- Review source refresh separately from negotiations. The background task uses approved published sources and can use the included Scrapy Cloud unit for Bengaluru when the optional server-side `ZYTE_SCRAPY_CLOUD_KEY` is configured. Negotiations only read the cache. Quotes without known seating are insufficient for a verified venue rental.
+- Before inviting families beyond maintainer testing, provision a separate free Supabase project and isolated staging app settings. Keep previews disabled until both app surfaces have separate Auth, database, invitations and secrets. Verify staging cannot use production credentials before enabling any preview.
+
+### Backup and rollback
+
+Supabase Free does not include downloadable automatic backups. Before applying a migration, take an encrypted manual logical export of the necessary schemas and data using the Supabase CLI. Rehearse restoration to an isolated database, including the applicable Auth steps. Keep dumps and passwords outside the repository. [Supabase backups](https://supabase.com/docs/guides/platform/backups) · [Supabase CLI backup and restore](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)
+
+Record the deployment IDs and migration version before release. If authorization, results or recovery regress, pause new invitations. Redeploy the previous healthy Render and Vercel revisions as a coordinated pair. The older API can read new outcomes through the legacy outcome shape. Leave the additive columns and tables in place so the new result facts and feedback survive. If a schema change needs to be reversed, write and test a compensating migration on staging and restore unaffected data from the verified pre-release export as needed. Never reset the live database or drop result and feedback data as part of a routine rollback.
+
+If the previous backend must process new work, first stop its worker by disabling `SAMJHAUTA_RUN_JOBS`. Rehearse a compensating migration that sets the default `decision_version` to `1` and changes only unfinished attempts to `1`. Preserve existing outcomes, audit counts and active leases. Confirm membership, old and new result reads, and the old model configuration before re-enabling jobs. Keep an already exhausted lifetime model budget in effect.

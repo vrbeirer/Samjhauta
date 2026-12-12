@@ -100,7 +100,7 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft }
     <section className="form-section">
       <h3><UsersRound aria-hidden="true" /> Guest count</h3>
       <div className="fields">
-        <label>Preferred count<Input name="guests" type="number" min="1" max="2147483647" step="1" required defaultValue={startingValues?.guest_count} /></label>
+        <label>Maximum guests<Input name="guests" type="number" min="1" max="2147483647" step="1" required defaultValue={startingValues?.guest_count} /></label>
         <label>Minimum count<Input name="minimum" type="number" min="1" max="2147483647" step="1" required defaultValue={startingValues?.minimum_guest_count} /></label>
       </div>
     </section>
@@ -109,6 +109,7 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft }
       <label>Venue preference in {negotiation.city}
         <Input name="venue" required maxLength={250} defaultValue={startingValues?.venue_preference} placeholder="For example, an indoor banquet hall" />
       </label>
+      <p className="caption">Your preference is shared after both families submit. The cost check uses venues with published prices on file.</p>
       <label>Flexibility notes <span className="muted">(optional)</span>
         <textarea className="control" name="notes" rows={3} maxLength={2000} defaultValue={startingValues?.flexibility_notes ?? ""} />
       </label>
@@ -117,7 +118,7 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft }
       <ErrorMessage error={error} />
       {notice && <p role="status" className="notice"><Check size={16} aria-hidden="true" /> {notice}</p>}
       <Button type="submit" disabled={busy}>{busy ? "Saving…" : saved ? "Save changes" : "Save submission"}</Button>
-      <p className="muted"><LockKeyhole size={15} aria-hidden="true" /> Private until both sides have submitted.</p>
+      <p className="muted"><LockKeyhole size={15} aria-hidden="true" /> Your answers are private until both families submit. Access is limited to the two linked accounts. Deleting this negotiation removes access for both. This planning aid does not create a binding agreement.</p>
     </div>
   </form>
 }

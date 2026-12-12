@@ -165,7 +165,7 @@ export default function App() {
               {join ? <JoinView inviteToken={inviteToken} invitation={invitation} token={session.access_token} email={session.user.email} displayName={profile?.name ?? ""} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
               detail ? <NegotiationView key={detail[1]} id={detail[1]} sharedRoute={Boolean(detail[2])} token={session.access_token} userId={session.user.id} navigate={navigate} /> :
                 path === "/profile" ? <Profile client={client} session={session} onSignOut={signOut} /> :
-                ["/app", "/history", "/signin", "/signup", "/auth/callback"].includes(path) ? <Dashboard token={session.access_token} navigate={navigate} historyOnly={path === "/history"} profileName={profile?.name} preferredSide={profile?.side} /> :
+                ["/app", "/history", "/signin", "/signup", "/auth/callback"].includes(path) ? <Dashboard key={session.user.id} token={session.access_token} userId={session.user.id} navigate={navigate} historyOnly={path === "/history"} profileName={profile?.name} preferredSide={profile?.side} /> :
                   <section className="card stack"><h1>Page unavailable</h1><Button asChild><a href="/app">Your negotiations</a></Button></section>}
             </Suspense>
           </div>}

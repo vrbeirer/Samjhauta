@@ -1,10 +1,12 @@
 import asyncio
+import hmac
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, Request
+import httpx
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -14,6 +16,7 @@ from backend import vendor_refresh, worker
 from backend.ingress import frontend_origins, trusted_ingress_networks
 from backend.negotiations import invites_router
 from backend.negotiations import router as negotiations_router
+from backend.supabase import AccessToken, Client, server_headers
 
 
 @asynccontextmanager
@@ -78,6 +81,30 @@ def health() -> HealthResponse:
     return HealthResponse()
 
 
+async def internal_status(
+    token: AccessToken, client: Client, response: Response
+) -> dict:
+    secret = os.getenv("SAMJHAUTA_OPERATOR_TOKEN", "")
+    if len(secret) < 32 or not hmac.compare_digest(secret.encode(), token.encode()):
+        raise HTTPException(
+            401,
+            "Operator authorization required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        result = await client.post(
+            "/rest/v1/rpc/negotiation_operator_status",
+            headers=server_headers(),
+            json={},
+        )
+        result.raise_for_status()
+        data = result.json()
+    except (httpx.HTTPError, ValueError) as error:
+        raise HTTPException(503, "Operational details are unavailable.") from error
+    response.headers["Cache-Control"] = "no-store"
+    return data
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Samjhauta",
@@ -101,6 +128,7 @@ def create_app() -> FastAPI:
     app.include_router(invites_router)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_api_route("/health", health, methods=["GET"])
+    app.add_api_route("/internal/status", internal_status, methods=["GET"])
     return app
 
 

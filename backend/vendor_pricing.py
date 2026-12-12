@@ -18,11 +18,14 @@ from backend.scope import outside_scope
 from backend.supabase import server_headers
 
 CACHE_PATH = "/rest/v1/vendor_price_cache"
+MUMBAI_LISTING = "https://www.panjiwadi.com/tariff-packages.html"
 KOLHAPUR_LISTING = "https://kolhapur.wedding.net/venues/456707/"
 KOLHAPUR_VENUE = "Supreme Shubharambh Lawns & Banquet Hall"
 KOLHAPUR_GUEST_RANGE = (160, 400)
 CELEBRATION_PARK_LISTING = "https://planawedding.in/venues/celebration-park/pricing"
 SEATED_GUEST_RANGES = {
+    # The priced package includes the first-floor hall. Use its published seated limit.
+    MUMBAI_LISTING: (1, 450),
     KOLHAPUR_LISTING: KOLHAPUR_GUEST_RANGE,
     CELEBRATION_PARK_LISTING: (1, 300),
 }
@@ -97,7 +100,7 @@ def covers_functions(
 
 
 async def cached_prices(
-    database: httpx.AsyncClient, lookup: PricingLookup
+    database: httpx.AsyncClient, lookup: PricingLookup, *, verified_only: bool = False
 ) -> list[VenueEstimate]:
     params = {
         "city": f"ilike.{lookup.city}",
@@ -108,7 +111,8 @@ async def cached_prices(
     if lookup.venue_type is not None:
         params["venue_type"] = f"eq.{lookup.venue_type}"
 
-    quotes: dict[tuple[str, WeddingFunction], VenueEstimate] = {}
+    quotes: dict[tuple[str, WeddingFunction, str | None], VenueEstimate] = {}
+    now = datetime.now(UTC)
     # A failed refresh leaves the last usable quote, including its original dates.
     page_size = 100
     for offset in range(0, 1000, page_size):
@@ -120,9 +124,18 @@ async def cached_prices(
         response.raise_for_status()
         page = CachePage.validate_json(response.content)
         for row in page:
-            if row.source in SEATED_GUEST_RANGES and row.expires_at <= datetime.now(UTC):
+            if verified_only and (
+                row.fetched_at > now
+                or row.price_high_paise == 0
+                or not row.source.startswith("https://")
+            ):
                 continue
-            key = (row.venue_type, row.function)
+            if (
+                verified_only
+                or row.source in {KOLHAPUR_LISTING, CELEBRATION_PARK_LISTING}
+            ) and row.expires_at <= now:
+                continue
+            key = (row.venue_type, row.function, row.source if verified_only else None)
             if key not in quotes:
                 quotes[key] = VenueEstimate(
                     function=row.function,

@@ -8,6 +8,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
 from backend.agents.schemas import GapReport, NegotiationRound, Plan
+from backend.result_engine import ResultFacts
 from backend.submissions import SideSubmission
 
 PLUM = colors.HexColor("#552C41")
@@ -44,8 +45,8 @@ STATE_LABEL = {
     "BOTH_SIDES_SUBMITTED": "Submissions received",
     "VENDOR_GROUNDING": "Checking venue prices",
     "NEGOTIATING": "Negotiation in progress",
-    "ACCEPTED": "Plan accepted",
-    "FLAGGED_GAP": "No agreement",
+    "ACCEPTED": "Plan fits submissions",
+    "FLAGGED_GAP": "Needs review",
 }
 
 
@@ -106,8 +107,14 @@ def wedding_page(canvas, document) -> None:
             canvas.ellipse(-2.5, -10, 2.5, 10, fill=0, stroke=1)
             canvas.restoreState()
     canvas.setFont("Helvetica", 8)
-    canvas.drawString(48, 36, "SAMJHAUTA  /  PRIVATE WEDDING RECORD")
-    canvas.drawRightString(width - 48, 36, str(document.page))
+    canvas.drawString(48, 39, "SAMJHAUTA  /  PLANNING AID. NO BINDING AGREEMENT.")
+    canvas.drawRightString(width - 48, 39, str(document.page))
+    canvas.setFont("Helvetica", 7)
+    canvas.drawString(
+        48,
+        28,
+        "Linked accounts can access the negotiation. Deleting it removes in-app access for both.",
+    )
     canvas.restoreState()
 
 
@@ -120,6 +127,8 @@ def wedding_pdf(
     outcome: Plan | GapReport | None,
     host_name: str | None = None,
     member_names: dict[str, str] | None = None,
+    facts: ResultFacts | None = None,
+    summary_only: bool = False,
 ) -> bytes:
     member_names = member_names or {}
     output = BytesIO()
@@ -133,19 +142,23 @@ def wedding_pdf(
         title="Samjhauta | Wedding negotiation",
     )
     story = [
-        paragraph("Wedding negotiation", TITLE),
         paragraph(
-            f"{city}  ·  {STATE_LABEL[state]}  ·  {side_label(side, member_names)}",
+            "Wedding plan summary" if summary_only else "Wedding negotiation", TITLE
+        ),
+        paragraph(
+            city
+            if summary_only
+            else f"{city}  ·  {STATE_LABEL[state]}  ·  {side_label(side, member_names)}",
             SUBTITLE,
         ),
     ]
-    if host_name:
+    if host_name and not summary_only:
         story.append(paragraph(f"Invitation from {host_name}", SUBTITLE))
     if isinstance(outcome, Plan):
         story.extend(
             [
-                paragraph("Agreed wedding plan", SECTION),
-                *plan_items(outcome, member_names),
+                paragraph("Plan fits both submissions", SECTION),
+                *plan_items(outcome, {} if summary_only else member_names),
             ]
         )
     elif isinstance(outcome, GapReport):
@@ -162,6 +175,24 @@ def wedding_pdf(
                 ),
             ]
         )
+    if facts and facts.quotes:
+        story.append(paragraph("Published pricing", SECTION))
+        story.append(
+            paragraph(
+                "Amounts use the upper end of each published range. Confirm dates, availability, taxes and extras with the venue."
+            )
+        )
+        for quote in facts.quotes:
+            if quote.source:
+                story.append(
+                    item(
+                        f"{quote.function.title()} · {quote.source_updated_at:%d %b %Y}",
+                        quote.source,
+                    )
+                )
+    if summary_only:
+        doc.build(story, onFirstPage=wedding_page, onLaterPages=wedding_page)
+        return output.getvalue()
     story.append(paragraph("Your family’s submission", SECTION))
     if submission:
         story.extend(

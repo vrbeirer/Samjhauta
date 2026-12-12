@@ -29,5 +29,5 @@ services:
         sync: false
       - key: TRUSTED_INGRESS_NETWORKS
         sync: false
-      - key: GROQ_API_KEY
-        sync: false
+      - key: SAMJHAUTA_OPERATOR_TOKEN
+        generateValue: true

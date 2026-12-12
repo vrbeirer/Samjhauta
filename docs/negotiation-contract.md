@@ -2,6 +2,16 @@
 
 This contract describes the FastAPI and Supabase negotiation flow. `GET /health` returns `200 {"status":"ok"}`.
 
+## Production decisions
+
+The second submission freezes both inputs and enqueues one durable run. The worker reads current stored offers and checks both guest ranges, required functions and contribution caps against an equal split. New results use zero model calls. They do not create rounds. Older completed records and persisted rounds remain readable.
+
+- `GET /api/v1/negotiations/{id}` includes the execution status and whether the other side submitted. The other side’s submission stays private until both are frozen.
+- `GET /api/v1/negotiations/{id}/snapshot` returns progress, rounds, and outcome for a member. SSE uses the same status. The values are `waiting`, `queued`, `running`, `stuck`, and `done`. A deterministic run allows three automatic claims and one member-initiated resume with at most three more claims. The five-per-account creation and ten-per-IP submission and start limits continue to apply.
+- `GET /api/v1/negotiations/{id}/outcome` adds `result_facts` with `fit`, `conflict`, or `unpriced`, both guest bounds, required functions, coverage, and selected quote evidence. The outer state is compatible with existing `ACCEPTED` and `FLAGGED_GAP` clients. A fit describes the submitted limits.
+- `POST /api/v1/negotiations/{id}/feedback` records one member rating after a result, with a boolean `helpful` and optional single-line `comment` up to 240 characters. Feedback is excluded from shared results and result downloads.
+- `POST /api/v1/negotiations/{id}/export?view=summary` keeps the existing export confirmation and requires `Accept: application/pdf`. It returns only a verified-fit plan with published price references. The summary excludes names, private notes, contribution caps and transcript history. The full member export remains available.
+
 ## Data model
 
 Use UUIDs for negotiations and user references, `timestamptz` for timestamps, and `bigint` for paise. The API accepts only JSON integers for currency and caps values at the JavaScript safe integer limit so the React client can round-trip them exactly. A negotiation uses one of six states and has two side slots, `dulha` and `dulhan`. Functions are `engagement`, `sangeet`, `wedding`, and `reception`.

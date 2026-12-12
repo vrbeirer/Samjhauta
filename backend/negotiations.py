@@ -6,7 +6,7 @@ import logging
 import os
 import unicodedata
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -26,6 +26,7 @@ from backend.agents.schemas import GapReport, NegotiationRound, Plan
 from backend.contracts import Side
 from backend.ingress import client_ip
 from backend.negotiation_pdf import wedding_pdf
+from backend.result_engine import ResultFacts
 from backend.scope import FILTER_VERSION, blocked_filters, trace_filter
 from backend.submissions import SideSubmission, SubmissionInput
 from backend.supabase import (
@@ -49,9 +50,10 @@ State = Literal[
 ]
 NEGOTIATION_FIELDS = "id,city,state,previous_attempt_id,outcome,created_at,updated_at"
 LIVE_FIELDS = (
-    "state,outcome,run_retryable,run_budget_exhausted,"
+    "state,outcome,result_facts,run_retryable,run_budget_exhausted,"
     "negotiation_rounds(round_number,proposal,side_reactions,mediator_note)"
 )
+RUN_FIELDS = "negotiation_runs(queued_at,claimed_at,active_lease,available_at,execution_attempts,resume_count)"
 logger = logging.getLogger(__name__)
 
 
@@ -71,6 +73,47 @@ class Negotiation(BaseModel):
     outcome: dict | None
     created_at: datetime
     updated_at: datetime
+
+
+class RunTiming(BaseModel):
+    queued_at: datetime
+    claimed_at: datetime | None
+    active_lease: bool
+    available_at: datetime | None
+    execution_attempts: int
+    resume_count: int
+
+
+class Execution(BaseModel):
+    status: Literal["waiting", "queued", "running", "stuck", "done"]
+    can_resume: bool = False
+    retry_at: datetime | None = None
+
+
+def execution_status(state: State, run: RunTiming | None, retryable: bool) -> Execution:
+    if state == "CREATED":
+        return Execution(status="waiting")
+    if state in ("ACCEPTED", "FLAGGED_GAP"):
+        return Execution(status="done")
+    now = datetime.now(UTC)
+    if retryable or (
+        run
+        and run.execution_attempts >= 3
+        and (not run.available_at or run.available_at <= now)
+    ):
+        return Execution(status="stuck", can_resume=not run or run.resume_count == 0)
+    if run and run.active_lease and run.available_at and run.available_at > now:
+        return Execution(status="running")
+    if run and max(run.queued_at, run.claimed_at or run.queued_at) < now - timedelta(
+        minutes=4
+    ):
+        return Execution(status="stuck", can_resume=run.resume_count == 0)
+    return Execution(
+        status="queued",
+        retry_at=run.available_at
+        if run and run.available_at and run.available_at > now
+        else None,
+    )
 
 
 class CreationResult(BaseModel):
@@ -122,6 +165,8 @@ class NegotiationDetail(Negotiation):
     run_budget_exhausted: bool = False
     venue_reference: VenueReference | None = None
     member_names: dict[Side, str] = Field(default_factory=dict)
+    execution: Execution
+    other_submitted: bool = False
 
 
 class StartedNegotiation(BaseModel):
@@ -183,6 +228,9 @@ class NegotiationSummary(BaseModel):
     side: Side
     host_name: str | None = None
     member_names: dict[Side, str] = Field(default_factory=dict)
+    created_at: datetime | None = None
+    result_kind: Literal["fit", "conflict", "unpriced"] | None = None
+    execution: Execution | None = None
 
 
 class NegotiationPage(BaseModel):
@@ -203,16 +251,23 @@ class LiveState(BaseModel):
     run_retryable: bool
     run_budget_exhausted: bool
     round_number: int | None
+    execution: Execution
 
 
 class AcceptedOutcome(BaseModel):
     state: Literal["ACCEPTED"] = "ACCEPTED"
     outcome: Plan
+    result_facts: ResultFacts | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class FlaggedOutcome(BaseModel):
     state: Literal["FLAGGED_GAP"] = "FLAGGED_GAP"
     outcome: GapReport
+    result_facts: ResultFacts | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 Outcome = AcceptedOutcome | FlaggedOutcome
@@ -224,12 +279,17 @@ class LiveSnapshot(BaseModel):
     run_budget_exhausted: bool
     negotiation_rounds: list[NegotiationRound]
     outcome: dict | None
+    result_facts: ResultFacts | None = None
+    negotiation_runs: RunTiming | None = None
 
     def progress(self) -> LiveState:
         return LiveState(
             state=self.state,
             run_retryable=self.run_retryable,
             run_budget_exhausted=self.run_budget_exhausted,
+            execution=execution_status(
+                self.state, self.negotiation_runs, self.run_retryable
+            ),
             round_number=len(self.negotiation_rounds) + 1
             if self.state == "NEGOTIATING"
             else None,
@@ -237,9 +297,15 @@ class LiveSnapshot(BaseModel):
 
     def terminal(self) -> Outcome | None:
         if self.state == "ACCEPTED":
-            return AcceptedOutcome(outcome=Plan.model_validate(self.outcome))
+            return AcceptedOutcome(
+                outcome=Plan.model_validate(self.outcome),
+                result_facts=self.result_facts,
+            )
         if self.state == "FLAGGED_GAP":
-            return FlaggedOutcome(outcome=GapReport.model_validate(self.outcome))
+            return FlaggedOutcome(
+                outcome=GapReport.model_validate(self.outcome),
+                result_facts=self.result_facts,
+            )
         return None
 
 
@@ -250,6 +316,15 @@ class NegotiationExport(BaseModel):
     submission: SideSubmission | None
     rounds: list[NegotiationRound]
     outcome: Plan | GapReport | None
+    result_facts: ResultFacts | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
+class ResultFeedback(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    helpful: StrictBool
+    comment: str | None = Field(default=None, max_length=240, pattern=r"^[^\r\n\x00]*$")
 
 
 STREAM_INTERVAL_SECONDS = 2
@@ -640,23 +715,50 @@ async def list_negotiations(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> NegotiationPage:
     params = {
-        "select": "id,city,state,host_name,negotiation_members(side)",
-        "order": "id",
+        "select": f"id,city,state,host_name,created_at,result_facts,run_retryable,negotiation_members(side),{RUN_FIELDS}",
+        "order": "created_at.desc,id.desc",
         "limit": str(limit + 1),
     }
-    if cursor:
-        params["id"] = f"gt.{cursor}"
     try:
+        if cursor:
+            anchor = await client.get(
+                "/rest/v1/negotiations",
+                headers=user_headers(access_token),
+                params={"id": f"eq.{cursor}", "select": "created_at"},
+            )
+            anchor.raise_for_status()
+            if not anchor.json():
+                raise HTTPException(404, "The history page is no longer available.")
+            timestamp = datetime.fromisoformat(
+                anchor.json()[0]["created_at"]
+            ).isoformat()
+            params["or"] = (
+                f"(created_at.lt.{timestamp},and(created_at.eq.{timestamp},id.lt.{cursor}))"
+            )
         result = await client.get(
             "/rest/v1/negotiations", headers=user_headers(access_token), params=params
         )
         result.raise_for_status()
-        items = [
-            NegotiationSummary.model_validate(
-                {**row, "side": row["negotiation_members"][0]["side"]}
+        items = []
+        for row in result.json():
+            run = (
+                RunTiming.model_validate(row["negotiation_runs"])
+                if row.get("negotiation_runs")
+                else None
             )
-            for row in result.json()
-        ]
+            kind = (row.get("result_facts") or {}).get("kind")
+            items.append(
+                NegotiationSummary.model_validate(
+                    {
+                        **row,
+                        "side": row["negotiation_members"][0]["side"],
+                        "result_kind": kind,
+                        "execution": execution_status(
+                            row["state"], run, row.get("run_retryable", False)
+                        ),
+                    }
+                )
+            )
     except httpx.RequestError as error:
         raise HTTPException(503, "Negotiation service is unavailable.") from error
     except httpx.HTTPStatusError as error:
@@ -691,7 +793,7 @@ async def get_negotiation(
             headers=user_headers(access_token),
             params={
                 "id": f"eq.{negotiation_id}",
-                "select": f"{NEGOTIATION_FIELDS},created_by,host_name,run_retryable,run_budget_exhausted,negotiation_members(side),side_submissions(*)",
+                "select": f"{NEGOTIATION_FIELDS},created_by,host_name,submitted_sides,run_retryable,run_budget_exhausted,negotiation_members(side),side_submissions(*),{RUN_FIELDS}",
             },
         )
     except httpx.RequestError as error:
@@ -707,11 +809,22 @@ async def get_negotiation(
         if rows == []:
             raise HTTPException(404, "Negotiation unavailable.")
         row = rows[0]
+        run = (
+            RunTiming.model_validate(row["negotiation_runs"])
+            if row.get("negotiation_runs")
+            else None
+        )
+        side = row["negotiation_members"][0]["side"]
+        own_submitted = any(item["side"] == side for item in row["side_submissions"])
         detail = NegotiationDetail.model_validate(
             {
                 **row,
-                "side": row["negotiation_members"][0]["side"],
+                "side": side,
                 "submissions": row["side_submissions"],
+                "execution": execution_status(
+                    row["state"], run, row.get("run_retryable", False)
+                ),
+                "other_submitted": row.get("submitted_sides", 0) > int(own_submitted),
             }
         )
         if detail.state != "CREATED":
@@ -786,9 +899,11 @@ async def read_snapshot_row(
 async def live_snapshot(
     client: httpx.AsyncClient, negotiation_id: UUID, access_token: str
 ) -> LiveSnapshot:
-    row = await read_snapshot_row(client, negotiation_id, access_token, LIVE_FIELDS)
+    row = await read_snapshot_row(
+        client, negotiation_id, access_token, f"{LIVE_FIELDS},{RUN_FIELDS}"
+    )
     try:
-        snapshot = LiveSnapshot.model_validate(row)
+        snapshot = LiveSnapshot.model_validate_json(json.dumps(row))
         # Validate the terminal result before any headers or events reach the browser.
         snapshot.terminal()
     except ValidationError as error:
@@ -831,6 +946,7 @@ async def export_negotiation(
     user: VerifiedUser,
     client: Client,
     accept: Annotated[str, Header()] = "",
+    view: Literal["record", "summary"] = "record",
 ) -> Response:
     require_action_target(negotiation_id, "export", confirmation)
     extension = "pdf" if "application/pdf" in accept else "json"
@@ -845,8 +961,20 @@ async def export_negotiation(
         own_submission = next(
             (item for item in row["side_submissions"] if item["side"] == side), None
         )
-        snapshot = LiveSnapshot.model_validate(row)
+        snapshot = LiveSnapshot.model_validate_json(json.dumps(row))
         terminal = snapshot.terminal()
+        facts = terminal.result_facts if terminal else None
+        if view == "summary" and (
+            extension != "pdf"
+            or not isinstance(terminal, AcceptedOutcome)
+            or not facts
+            or facts.kind != "fit"
+            or facts.pricing != "verified"
+            or not facts.quotes
+        ):
+            raise HTTPException(
+                409, "A verified plan is required to download a summary."
+            )
         document = NegotiationExport(
             negotiation_id=negotiation_id,
             city=row["city"],
@@ -854,6 +982,7 @@ async def export_negotiation(
             submission=own_submission,
             rounds=snapshot.negotiation_rounds,
             outcome=terminal.outcome if terminal else None,
+            result_facts=facts,
         )
         content = (
             await asyncio.to_thread(
@@ -868,6 +997,8 @@ async def export_negotiation(
                 (await read_member_names(client, user.id, [negotiation_id])).get(
                     negotiation_id
                 ),
+                facts,
+                view == "summary",
             )
             if extension == "pdf"
             else document.model_dump_json(
@@ -929,6 +1060,49 @@ async def get_outcome(
     return outcome
 
 
+@router.get("/{negotiation_id}/snapshot")
+async def negotiation_snapshot(
+    negotiation_id: UUID,
+    access_token: AccessToken,
+    _user: VerifiedUser,
+    client: Client,
+    response: Response,
+) -> dict:
+    snapshot = await live_snapshot(client, negotiation_id, access_token)
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "progress": snapshot.progress(),
+        "rounds": snapshot.negotiation_rounds,
+        "outcome": snapshot.terminal(),
+    }
+
+
+@router.post("/{negotiation_id}/feedback", status_code=204)
+async def save_feedback(
+    negotiation_id: UUID,
+    feedback: ResultFeedback,
+    user: VerifiedUser,
+    client: Client,
+) -> Response:
+    comment = feedback.comment.strip() if feedback.comment else None
+    filters = blocked_filters(comment) if comment else []
+    for name in filters:
+        trace_filter(name, "input", negotiation_id=str(negotiation_id))
+    if filters:
+        raise HTTPException(422, "Please rephrase your feedback.")
+    await negotiation_write(
+        client,
+        "save_negotiation_feedback",
+        {
+            "p_negotiation_id": str(negotiation_id),
+            "p_user_id": str(user.id),
+            "p_helpful": feedback.helpful,
+            "p_comment": comment or None,
+        },
+    )
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
 def sse_event(name: str, payload: BaseModel, event_id: int | None = None) -> str:
     cursor = f"id: {event_id}\n" if event_id is not None else ""
     return f"{cursor}event: {name}\ndata: {payload.model_dump_json()}\n\n"
@@ -963,7 +1137,7 @@ async def negotiation_events(
             if terminal := snapshot.terminal():
                 yield sse_event("outcome", terminal)
                 return
-            if snapshot.run_budget_exhausted or poll + 1 == STREAM_POLLS:
+            if next_progress.execution.status == "stuck" or poll + 1 == STREAM_POLLS:
                 return
             if poll and poll % 5 == 0:
                 yield ": heartbeat\n\n"

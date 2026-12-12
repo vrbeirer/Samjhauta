@@ -22,21 +22,19 @@ from backend.agents.routing import (
 )
 from backend.agents.schemas import NegotiationRound, VenueEstimate
 from backend.contracts import Side
-from backend.scope import FILTER_VERSION
-from backend.scrapy_cloud import refresh_cloud_tariffs
+from backend.result_engine import decide_result, guest_interval
+from backend.scope import FILTER_VERSION, blocked_filters
 from backend.submissions import SideSubmission
 from backend.supabase import server_headers, supabase_client
 from backend.telemetry import traced
 from backend.vendor_pricing import (
     GroundingUnavailable,
-    KOLHAPUR_LISTING,
     PricingLookup,
     VendorPage,
     cached_prices,
     covers_functions,
     fits_seated_capacity,
 )
-from backend.vendor_refresh import refresh_kolhapur_prices
 
 logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 2
@@ -54,6 +52,7 @@ class ClaimedRun(BaseModel):
     grounding: list[VenueEstimate] | None
     rounds: list[NegotiationRound]
     round_limit: Literal[4, 5] = MAX_ROUNDS
+    decision_version: Literal[1, 2] = 1
 
     @model_validator(mode="after")
     def validate_checkpoint(self) -> Self:
@@ -90,17 +89,6 @@ async def vendor_grounding(
     }
     minimum = max(side.minimum_guest_count for side in run.submissions)
     maximum = min(side.guest_count for side in run.submissions)
-    if not covers_functions(estimates, required) and await refresh_cloud_tariffs(
-        database, lookup.city, required, minimum, maximum
-    ):
-        estimates = await cached_prices(database, lookup)
-    if (
-        lookup.city.casefold() == "kolhapur"
-        and fits_seated_capacity(KOLHAPUR_LISTING, minimum, maximum)
-        and not covers_functions(estimates, required)
-    ):
-        await refresh_kolhapur_prices(database)
-        estimates = await cached_prices(database, lookup)
     eligible = [
         quote
         for quote in estimates
@@ -111,6 +99,47 @@ async def vendor_grounding(
 
 ClaimResult = TypeAdapter(ClaimedRun | None)
 CheckpointResult = TypeAdapter(bool)
+
+
+async def process_decision(database: httpx.AsyncClient, run: ClaimedRun) -> None:
+    submissions = {item.side: item for item in run.submissions}
+    minimum, maximum = guest_interval(submissions)
+    target = {
+        "p_negotiation_id": str(run.negotiation_id),
+        "p_lease_token": str(run.lease_token),
+    }
+    try:
+        quotes = []
+        if minimum <= maximum:
+            lookup = PricingLookup(
+                city=run.city,
+                functions=sorted(
+                    {f for item in run.submissions for f in item.functions}
+                ),
+            )
+            quotes = await cached_prices(database, lookup, verified_only=True)
+        result = decide_result(
+            submissions,
+            [
+                quote
+                for quote in quotes
+                if not blocked_filters(quote.model_dump(mode="json"))
+            ],
+        )
+        await rpc(
+            database,
+            "finish_negotiation_decision",
+            {
+                **target,
+                "p_kind": result.facts.kind,
+                "p_outcome": result.outcome.model_dump(mode="json"),
+                "p_facts": result.facts.model_dump(mode="json"),
+            },
+            CheckpointResult,
+        )
+    except (httpx.HTTPError, GroundingUnavailable, ValidationError):
+        logger.warning("negotiation_decision_retry", extra={"run_id": str(run.run_id)})
+        await rpc(database, "retry_negotiation_decision", target, CheckpointResult)
 
 
 async def checkpoint(
@@ -135,6 +164,9 @@ async def process_available_run(
     run = await rpc(database, "claim_negotiation_run", {}, ClaimResult)
     if run is None:
         return False
+    if run.decision_version == 2:
+        await process_decision(database, run)
+        return True
     log_fields = {"negotiation_id": str(run.negotiation_id), "run_id": str(run.run_id)}
 
     async def reserve_attempt() -> bool:

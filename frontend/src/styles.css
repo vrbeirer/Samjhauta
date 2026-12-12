@@ -226,3 +226,52 @@ textarea.control { resize: vertical; }
 @media (max-width: 35rem) {
   .auth-mobile-motif { display: block; width: 32px; color: var(--accent); }
 }
+
+.dashboard-intro { margin-block-end: 1rem; }
+.dashboard-intro ol { margin: 0; padding-inline-start: 1.4rem; }
+.dashboard-intro button { justify-self: start; }
+.empty-portraits { display: flex; justify-content: center; gap: .65rem; }
+.plans-timeline { padding-inline-start: .9rem; border-inline-start: 1px solid var(--line, currentColor); }
+.plans-timeline time { font-size: .8rem; opacity: .8; }
+.plans-timeline .timeline-status { font-weight: 600; }
+.turn-notice { display: flex; gap: .45rem; align-items: center; }
+.quote-sources { display: grid; gap: .35rem; padding-inline-start: 1.15rem; }
+.quote-sources li a { margin-inline-start: .55rem; }
+.result-tools { border-top: 1px solid var(--line, currentColor); padding-block-start: 1.1rem; }
+.feedback-choice { display: flex; gap: .5rem; flex-wrap: wrap; padding: 0; border: 0; }
+.feedback-choice legend { padding: 0; margin-block-end: .55rem; font-weight: 600; }
+.final-outcome { position: relative; isolation: isolate; }
+.transcript-round[data-reveal="true"] { animation: round-reveal 260ms ease-out both; }
+@keyframes round-reveal {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.plan-celebration { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.plan-celebration i {
+  position: absolute;
+  top: 2rem;
+  left: 50%;
+  width: 6px;
+  height: 11px;
+  border-radius: 2px;
+  background: #ab763d;
+  opacity: 0;
+  animation: plan-celebration 850ms ease-out;
+  --drift: 100px;
+  --drop: 70px;
+}
+.plan-celebration i:nth-child(3n) { background: #266d53; --drop: 115px; }
+.plan-celebration i:nth-child(3n + 1) { background: #ac5570; --drop: 94px; }
+.plan-celebration i:nth-child(2n + 1) { --drift: -105px; }
+.plan-celebration i:nth-child(n + 5) { left: 40%; animation-delay: 65ms; }
+.plan-celebration i:nth-child(n + 9) { left: 62%; animation-delay: 120ms; }
+@keyframes plan-celebration {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0); }
+  12% { opacity: 1; }
+  65% { opacity: .9; }
+  100% { opacity: 0; transform: translate(var(--drift), var(--drop)) rotate(310deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .transcript-round[data-reveal="true"] { animation: none; }
+  .plan-celebration { display: none; }
+}

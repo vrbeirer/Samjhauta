@@ -14,7 +14,8 @@ pytestmark = pytest.mark.skipif(
     os.getenv("RUN_SUPABASE_INTEGRATION") != "1",
     reason="requires the local Supabase and Mailpit stack",
 )
-AUTH_URL = "http://127.0.0.1:54321"
+AUTH_URL = f"http://127.0.0.1:{int(os.getenv('SAMJHAUTA_TEST_API_PORT', '54321'))}"
+MAILPIT_URL = f"http://127.0.0.1:{int(os.getenv('SAMJHAUTA_TEST_MAIL_PORT', '54324'))}"
 
 
 def email_code(mailpit, email, subject):
@@ -50,7 +51,7 @@ def test_signup_verification_recovery_and_member_access(monkeypatch):
             base_url=f"{AUTH_URL}/auth/v1",
             headers={"apikey": os.environ["SUPABASE_PUBLISHABLE_KEY"]},
         ) as auth,
-        httpx.Client(base_url="http://127.0.0.1:54324") as mailpit,
+        httpx.Client(base_url=MAILPIT_URL) as mailpit,
     ):
         blocked = auth.post(
             "/signup",

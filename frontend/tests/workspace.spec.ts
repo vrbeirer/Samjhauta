@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 
-const supabase = "http://127.0.0.1:54321"
-const mailpit = "http://127.0.0.1:54324"
+const supabase = `http://127.0.0.1:${Number(process.env.SAMJHAUTA_TEST_API_PORT || 54321)}`
+const mailpit = `http://127.0.0.1:${Number(process.env.SAMJHAUTA_TEST_MAIL_PORT || 54324)}`
 const password = "FixturePassword628!"
 const replacement = "UpdatedFixturePassword829!"
 const secret = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -42,7 +42,7 @@ async function submitSide(page: Page, budget: string, venue: string, guests = "1
   await page.getByLabel("Maximum contribution (₹)").fill(budget)
   await page.getByRole("checkbox", { name: "Wedding", exact: true }).check()
   await page.getByRole("checkbox", { name: "Wedding is required" }).check()
-  await page.getByLabel("Preferred count").fill(guests)
+  await page.getByLabel("Maximum guests").fill(guests)
   await page.getByLabel("Minimum count").fill(minimum)
   await page.getByLabel(/Venue preference in/).fill(venue)
   await page.getByRole("button", { name: "Save submission", exact: true }).click()
@@ -155,7 +155,7 @@ test("missing venue prices show a finished result with a next step", async ({ pa
     budget_paise: 9_000_000, venue_preference: "Radisson Blu", flexibility_notes: null,
     submitted_at: "2026-12-07T09:00:00Z",
   }
-  const progress = { state: "FLAGGED_GAP", run_retryable: false, run_budget_exhausted: false }
+  const progress = { state: "FLAGGED_GAP", run_retryable: false, run_budget_exhausted: false, execution: { status: "done", can_resume: false } }
   await page.route(root, route => route.fulfill({ json: {
     ...progress, id, city: "Bengaluru", side: "dulha", previous_attempt_id: null,
     submissions: [
@@ -164,11 +164,12 @@ test("missing venue prices show a finished result with a next step", async ({ pa
     ],
     venue_reference: { name: "Radisson Blu", source: "https://example.com", vegetarian_paise: 265000, non_vegetarian_paise: 275000 },
   } }))
-  await page.route(`${root}/events`, route => route.fulfill({ contentType: "text/event-stream", body:
-    `event: state\ndata: ${JSON.stringify({ ...progress, round_number: null })}\n\nevent: outcome\ndata: ${JSON.stringify({
+  await page.route(`${root}/snapshot`, route => route.fulfill({ json: {
+    progress: { ...progress, round_number: null }, rounds: [], outcome: {
       state: "FLAGGED_GAP", outcome: { conflicting_constraints: ["venue"], explanation: "No full quote." },
-    })}\n\n`,
-  }))
+      result_facts: { kind: "unpriced", minimum_guests: 100, maximum_guests: 130, required_functions: ["reception"], pricing: "incomplete", quotes: [] },
+    },
+  } }))
   await page.route(`${root}/attempts`, route => route.fulfill({ status: 201, json: { negotiation_id: next } }))
   await page.goto(`/negotiations/${id}/shared`)
   const proposal = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Venue prices are unavailable" }) })
@@ -183,8 +184,58 @@ test("missing venue prices show a finished result with a next step", async ({ pa
   await expect(proposal).toContainText("₹2,65,000")
   await expect(proposal).toContainText("exceeds the combined budget by ₹85,000")
   await expect(proposal).not.toContainText("₹₹")
+  await expect(proposal.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
+  await expect(proposal.locator(".plan-celebration")).toHaveCount(0)
   await proposal.getByRole("button", { name: "Revise your choices" }).click()
   await expect(page).toHaveURL(new RegExp(`/negotiations/${next}$`))
+})
+
+test("a paused run resumes and only a verified fit unlocks the plan summary", async ({ page }) => {
+  const id = "68212ff9-3930-40ee-a9a8-b239ea979d84"
+  const root = "**/api/v1/negotiations/" + id
+  let resumed = false
+  await page.addInitScript(() => {
+    localStorage.setItem("sb-127-auth-token", JSON.stringify({
+      access_token: "fixture-token", refresh_token: "fixture-refresh", expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "25e8b418-52e9-43be-8198-cfb00cae4c5b", app_metadata: {}, user_metadata: {}, aud: "authenticated" },
+    }))
+  })
+  const status = { state: "VENDOR_GROUNDING", run_retryable: true, run_budget_exhausted: false, round_number: null }
+  const execution = { status: "stuck", can_resume: true }
+  await page.route(root, route => route.fulfill({ json: {
+    ...status, execution, id, city: "Bengaluru", side: "dulha", previous_attempt_id: null,
+    submissions: [],
+  } }))
+  await page.route(root + "/snapshot", route => route.fulfill({ json: {
+    progress: { ...status, run_retryable: !resumed, execution: resumed ? { status: "queued", can_resume: false } : execution },
+    rounds: [], outcome: null,
+  } }))
+  await page.route(root + "/start", route => {
+    resumed = true
+    return route.fulfill({ status: 202, json: { state: "VENDOR_GROUNDING", run_id: id } })
+  })
+  await page.route(root + "/events", route => route.fulfill({
+    contentType: "text/event-stream",
+    body: "event: outcome\ndata: " + JSON.stringify({
+      state: "ACCEPTED",
+      outcome: {
+        allocations_paise: { wedding: 25000000 }, dulha_contribution_paise: 12500000,
+        dulhan_contribution_paise: 12500000, total_paise: 25000000, guest_count: 200,
+        venue_type: "Celebration Park", cost_basis: "venue_rental",
+      },
+      result_facts: {
+        kind: "fit", minimum_guests: 180, maximum_guests: 200, required_functions: ["wedding"],
+        pricing: "verified", quotes: [{ function: "wedding", source: "https://example.com/price", source_updated_at: "2026-12-12T00:00:00Z" }],
+      },
+    }) + "\n\n",
+  }))
+  await page.goto("/negotiations/" + id + "/shared")
+  await expect(page.getByRole("heading", { name: "Negotiation paused" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
+  await page.getByRole("button", { name: "Resume negotiation" }).click()
+  await expect(page.getByRole("heading", { name: "Wedding plan found" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Download plan summary" })).toBeVisible()
+  await expect(page.locator(".plan-celebration")).toHaveCount(1)
 })
 
 test("two verified families submit privately, watch a live negotiation, and start a fresh attempt", async ({ browser }) => {
@@ -210,6 +261,9 @@ test("two verified families submit privately, watch a live negotiation, and star
     await owner.goto("/signin")
     await signUp(owner, emails[0])
     await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
+    await owner.getByRole("button", { name: "Dismiss walkthrough" }).click()
+    await owner.reload()
+    await expect(owner.getByRole("button", { name: "Dismiss walkthrough" })).toHaveCount(0)
     await owner.getByLabel("Your name").fill("Asha Rao")
     await owner.getByLabel("Wedding city").fill(`Mumbai browser ${crypto.randomUUID().slice(0, 8)}`)
     await owner.getByLabel("Your side").selectOption("dulhan")
@@ -253,7 +307,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await submitSide(owner, "125000.05", "Family A hall")
     await expect(owner.getByText("Your submission was saved.")).toBeVisible()
-    await guest.getByRole("button", { name: "Refresh status" }).click()
+    await expect(guest.getByText("The other family has submitted. It’s your turn.")).toBeVisible({ timeout: 15000 })
     await expect(guest.getByText("Family A hall", { exact: true })).toHaveCount(0)
     await expect(guest.getByLabel("Maximum contribution (₹)")).toHaveValue("")
     await submitSide(guest, "100000", "Family B hall", "120", "101")
@@ -273,23 +327,22 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(owner.getByRole("button", { name: "Save changes" })).toHaveCount(0)
 
     const transcript = guest.getByRole("region", { name: "Negotiation transcript" })
-    await expect(transcript.getByRole("heading", { name: "Checking venue prices" })).toBeVisible({ timeout: 10000 })
-    await expect(transcript.locator("[aria-current=step]")).toHaveText("Check venue prices")
+    await expect(transcript.getByRole("heading", { name: "Queued for review" })).toBeVisible({ timeout: 10000 })
     await expect(transcript.locator(".working-icon")).toBeVisible()
     const root = new URL("../../", import.meta.url)
     const venv = fileURLToPath(new URL(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python", root))
     const python = process.env.SAMJHAUTA_TEST_PYTHON || (existsSync(venv) ? venv : "python")
     const run = promisify(execFile)
     processing = run(python, ["-m", "supabase.tests.browser_worker", negotiationId], { cwd: fileURLToPath(root), timeout: 45000 })
-    const firstRound = expect(transcript.getByRole("heading", { name: "Round 1", exact: true })).toBeVisible({ timeout: 35000 })
-    await Promise.race([firstRound, processing.then(() => firstRound)])
-    await expect(transcript.getByRole("heading", { name: "Reviewing plans · Round 2" })).toBeVisible()
     await processing
     await expect(transcript.getByRole("heading", { name: "The guest counts don’t overlap" })).toBeVisible()
-    await expect(owner.getByRole("heading", { name: "Round 4", exact: true })).toBeVisible()
-    await expect(transcript.getByText("The guest ranges do not overlap.", { exact: true }).first()).toBeVisible()
+    await expect(owner.getByRole("heading", { name: "The guest counts don’t overlap" })).toBeVisible()
+    await expect(transcript.getByText("One family needs at least 101 guests and the other allows at most 100.")).toBeVisible()
     await guest.reload()
-    await expect(transcript.locator(".round-badge")).toHaveText(["Round 4", "Round 3", "Round 2", "Round 1"])
+    await expect(transcript.getByRole("heading", { name: "The guest counts don’t overlap" })).toBeVisible()
+    await expect(transcript.locator(".round-badge")).toHaveCount(0)
+    await transcript.getByRole("button", { name: "Yes" }).click()
+    await expect(transcript.getByText("Thanks for your feedback.")).toBeVisible()
     await guest.getByRole("button", { name: "Revise your choices" }).click()
     await expect(guest.getByRole("link", { name: "View previous attempt" })).toHaveAttribute("href", `/negotiations/${negotiationId}`)
     successorId = new URL(guest.url()).pathname.split("/").at(-1)!

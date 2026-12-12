@@ -22,11 +22,12 @@ from backend.vendor_pricing import (
     KOLHAPUR_GUEST_RANGE,
     KOLHAPUR_LISTING,
     KOLHAPUR_VENUE,
+    MUMBAI_LISTING,
 )
 
 logger = logging.getLogger(__name__)
 
-SOURCE = "https://www.panjiwadi.com/tariff-packages.html"
+SOURCE = MUMBAI_LISTING
 ROBOTS = "https://www.panjiwadi.com/robots.txt"
 USER_AGENT = "SamjhautaPricing"
 REFRESH_PATH = "/rest/v1/vendor_price_refresh"
@@ -316,7 +317,7 @@ async def refresh_prices(
                     "expires_at": state.next_attempt_at.isoformat(),
                     "cost_basis": "venue_rental",
                 }
-                for function in get_args(WeddingFunction)
+                for function in TARIFFS_BY_CITY[tariff.city.casefold()][1]
             ],
         )
         saved.raise_for_status()
@@ -341,12 +342,19 @@ async def refresh_kolhapur_prices(database: httpx.AsyncClient) -> RefreshResult:
 
 
 async def main() -> None:
+    from backend.scrapy_cloud import refresh_cloud_tariffs
+
     async with (
         asynccontextmanager(supabase_client)() as database,
         httpx.AsyncClient(timeout=10, trust_env=False) as source_client,
     ):
         await refresh_prices(database, source_client)
         await refresh_kolhapur_prices(database)
+        tariff, functions = TARIFFS_BY_CITY["bengaluru"]
+        if not await refresh_cloud_tariffs(
+            database, tariff.city, set(functions), 1, 300
+        ):
+            await refresh_prices(database, source_client, tariff)
 
 
 async def serve() -> None:

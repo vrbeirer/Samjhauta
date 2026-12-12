@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import secrets
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
@@ -21,7 +22,7 @@ pytestmark = [
         os.getenv("RUN_SUPABASE_INTEGRATION") != "1", reason="requires local Supabase"
     ),
 ]
-AUTH_URL = "http://127.0.0.1:54321"
+AUTH_URL = f"http://127.0.0.1:{int(os.getenv('SAMJHAUTA_TEST_API_PORT', '54321'))}"
 PAYLOAD = {
     "budget_paise": 100_000,
     "functions": ["wedding"],
@@ -66,6 +67,7 @@ def headers_for_submission(headers):
 
 
 async def add_vendor_quote(database, city):
+    now = datetime.now(UTC)
     response = await database.post(
         "/rest/v1/vendor_price_cache",
         json={
@@ -75,8 +77,8 @@ async def add_vendor_quote(database, city):
             "source": "https://example.test/fixture",
             "price_low_paise": 125_000,
             "price_high_paise": 150_000,
-            "fetched_at": "2026-11-28T00:00:00Z",
-            "expires_at": "2026-11-28T01:00:00Z",
+            "fetched_at": now.isoformat(),
+            "expires_at": (now + timedelta(hours=1)).isoformat(),
         },
     )
     response.raise_for_status()
@@ -176,6 +178,11 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
                 json={"city": city, "side": "dulhan"},
             )
             negotiation_id = created.raise_for_status().json()["negotiation"]["id"]
+            # This scenario exercises the legacy round checkpoints across a restart.
+            (await db.patch(
+                "/rest/v1/negotiations", params={"id": f"eq.{negotiation_id}"},
+                json={"decision_version": 1},
+            )).raise_for_status()
             url = f"{base}/{negotiation_id}"
             row = {"negotiation_id": f"eq.{negotiation_id}"}
             # Invite redemption is a later milestone. Seed the authenticated member slot directly.
@@ -249,7 +256,7 @@ async def test_two_sides_run_through_fastapi_and_local_supabase(monkeypatch, gap
             assert [
                 (entry["event_type"], entry["payload"])
                 for entry in audits
-                if entry["event_type"] != "negotiation_export"
+                if entry["event_type"] in {"scope_guard", "abuse_filter"}
             ] == [
                 (
                     "scope_guard",

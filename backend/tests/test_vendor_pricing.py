@@ -291,7 +291,7 @@ async def test_kolhapur_refresh_uses_only_separate_hall_rental():
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("guest_limit,priced", [(200, True), (100, False)])
-async def test_uncached_kolhapur_run_refreshes_only_when_listing_fits(
+async def test_kolhapur_grounding_only_reads_existing_quotes(
     monkeypatch, guest_limit, priced
 ):
     now = datetime.now(UTC)
@@ -303,10 +303,8 @@ async def test_uncached_kolhapur_run_refreshes_only_when_listing_fits(
         source=KOLHAPUR_TARIFF.url,
         cost_basis="venue_rental",
     )
-    cache = AsyncMock(side_effect=[[], [quote]])
-    refresh = AsyncMock()
+    cache = AsyncMock(return_value=[quote])
     monkeypatch.setattr(worker, "cached_prices", cache)
-    monkeypatch.setattr(worker, "refresh_kolhapur_prices", refresh)
     run = worker.ClaimedRun(
         negotiation_id=uuid4(),
         run_id=uuid4(),
@@ -331,4 +329,4 @@ async def test_uncached_kolhapur_run_refreshes_only_when_listing_fits(
     )
     async with httpx.AsyncClient() as db:
         assert await worker.vendor_grounding(db, run) == ([quote] if priced else None)
-    assert refresh.await_count == int(priced)
+    cache.assert_awaited_once()

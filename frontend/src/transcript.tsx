@@ -2,9 +2,16 @@ import { ArrowDown, Check, CircleAlert, ClipboardList, LoaderCircle } from "luci
 import { useEffect, useRef, useState } from "react"
 import { api, apiUrl, ApiError, message, rupees, participantName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
 import { ProvisionalPlan } from "./provisional-plan"
+import { PlanCelebration, ResultActions } from "./result-actions"
 import { Button, ErrorMessage } from "./ui"
 
 const constraintLabel = { budget: "Contribution limits", functions: "Required functions", guest_count: "Guest count", venue: "Venue and pricing" }
+type Snapshot = { progress: LiveState; rounds: Round[]; outcome: Outcome | null }
+
+function isVerifiedFit(outcome: Outcome | null) {
+  return outcome?.state === "ACCEPTED" && outcome.result_facts?.kind === "fit" &&
+    outcome.result_facts.pricing === "verified" && outcome.result_facts.quotes.length > 0
+}
 
 async function* readEvents(response: Response) {
   if (!response.body) throw new Error("The transcript stream is unavailable.")
@@ -69,7 +76,7 @@ function BookingScope({ plan }: { plan: Plan }) {
   return <p className="caption">This estimate uses {bookings} {bookings === 1 ? "hall booking" : "separate hall bookings"} at published rates. Availability, taxes, catering, décor, photography, and transport are separate.</p>
 }
 
-function RoundCard({ round, previous, negotiation, accepted }: { round: Round; previous?: Round; negotiation: Negotiation; accepted: boolean }) {
+function RoundCard({ round, previous, negotiation, accepted, reveal }: { round: Round; previous?: Round; negotiation: Negotiation; accepted: boolean; reveal: boolean }) {
   const plan = round.proposal
   const prior = previous?.proposal
   const changes: string[] = []
@@ -86,7 +93,7 @@ function RoundCard({ round, previous, negotiation, accepted }: { round: Round; p
   const events = negotiation.submissions.some(side => side.required_functions.some(item => !(item in plan.allocations_paise)))
   const remaining = round.mediator_note === "The guest ranges do not overlap." ? round.mediator_note : accepted ? "None. The plan fits both submissions." : budget ? "Adjust the contribution limits or reduce the proposed cost."
     : guest ? "Find a guest count that fits both families." : events ? "Include all required functions." : "Check the venue pricing for this proposal."
-  return <li className="card stack transcript-round">
+  return <li className="card stack transcript-round" data-reveal={reveal || undefined}>
     <h3 className="round-badge">Round {round.round_number}</h3>
     <dl className="round-summary">
       <div><dt>Proposal</dt><dd>{Object.keys(plan.allocations_paise).length} {Object.keys(plan.allocations_paise).length === 1 ? "function" : "functions"} at {plan.venue_type}.</dd></div>
@@ -100,17 +107,23 @@ function RoundCard({ round, previous, negotiation, accepted }: { round: Round; p
 }
 
 function NegotiationProgress({ progress, reconnecting }: { progress: LiveState; reconnecting: boolean }) {
+  const queued = progress.execution?.status === "queued"
+  const running = progress.execution?.status === "running"
   const comparing = progress.state === "NEGOTIATING"
   const checking = progress.state === "VENDOR_GROUNDING"
   const openingResult = progress.state === "ACCEPTED" || progress.state === "FLAGGED_GAP"
   const title = reconnecting ? "Reconnecting…"
     : openingResult ? "Opening your result…"
+    : queued ? "Queued for review"
     : comparing ? `Reviewing plans · Round ${progress.round_number ?? 1}`
     : checking ? "Checking venue prices" : "Getting both submissions ready"
   const description = reconnecting ? "We’ll keep trying. Your submissions and any completed rounds are saved."
     : openingResult ? "Loading the saved outcome and any completed rounds."
+    : queued ? progress.execution?.retry_at
+      ? `Your next automatic retry is scheduled for ${new Date(progress.execution.retry_at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}.`
+      : "Both submissions are saved. If the service was idle, waking it can take about a minute."
     : comparing ? "Each proposal will appear below as soon as it’s ready."
-    : checking ? "We’re looking for prices for your city and selected functions. This page updates automatically."
+    : checking ? "Comparing guest ranges, then checking published prices if the ranges overlap."
     : "Both submissions are saved. This page updates automatically."
 
   return <div className="card stack negotiation-progress">
@@ -118,7 +131,7 @@ function NegotiationProgress({ progress, reconnecting }: { progress: LiveState; 
       <span className="result-symbol"><LoaderCircle className="working-icon" size={24} aria-hidden="true" /></span>
       <div><h2 aria-live="polite">{title}</h2><p className="muted">{description}</p></div>
     </div>
-    {!openingResult && <ol className="negotiation-steps" aria-label="Negotiation progress">
+    {running && !openingResult && <ol className="negotiation-steps" aria-label="Negotiation progress">
       <li data-complete="true"><Check size={16} aria-hidden="true" /> Both families submitted</li>
       <li data-complete={comparing ? "true" : undefined} aria-current={checking ? "step" : undefined}>
         {comparing && <Check size={16} aria-hidden="true" />} Check venue prices
@@ -143,51 +156,84 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   const [error, setError] = useState("")
   const [actionPending, setActionPending] = useState<"start" | "attempts" | null>(null)
   const [streamVersion, setStreamVersion] = useState(0)
+  const [revealedRound, setRevealedRound] = useState<number | null>(null)
+  const [celebrate, setCelebrate] = useState(false)
   const cursor = useRef(0)
   const terminal = useRef(false)
 
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
+    function setUnavailable() {
+      setConnection("closed")
+      setRounds([])
+      setOutcome(null)
+      onUnavailable()
+    }
     async function connect() {
       let delay = 1000
+      let observedActive = false
       while (!signal.aborted && !terminal.current) {
         try {
+          const snapshot = await api<Snapshot>(token, `/negotiations/${id}/snapshot`, { signal })
+          if (signal.aborted) return
+          setProgress(snapshot.progress)
+          setRounds(snapshot.rounds)
+          cursor.current = snapshot.rounds.at(-1)?.round_number ?? 0
+          if (snapshot.outcome) {
+            terminal.current = true
+            setCelebrate(observedActive && isVerifiedFit(snapshot.outcome))
+            setOutcome(snapshot.outcome)
+            return
+          }
+          observedActive = true
+          if (snapshot.progress.execution?.status === "stuck") {
+            setConnection("connected")
+            await waitToReconnect(8000, signal)
+            continue
+          }
           const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "text/event-stream" }
           if (cursor.current) headers["Last-Event-ID"] = String(cursor.current)
           const response = await fetch(apiUrl(`/negotiations/${id}/events`), { headers, signal, cache: "no-store" })
           if ([401, 403, 404].includes(response.status)) {
-            setConnection("closed")
-            setRounds([])
-            setOutcome(null)
-            onUnavailable()
+            setUnavailable()
             return
           }
           if (!response.ok) throw new Error("The transcript stream is unavailable.")
-          let exhausted = false
+          let stuck = false
           for await (const item of readEvents(response)) {
             if (signal.aborted) return
             setConnection("connected")
             delay = 1000
             if (item.event === "state") {
               const state = item.data as LiveState
-              exhausted = state.run_budget_exhausted
+              stuck = state.execution?.status === "stuck" || state.run_budget_exhausted
               setProgress(state)
             } else if (item.event === "round") {
               const round = item.data as Round
               if (round.round_number > cursor.current) {
                 cursor.current = round.round_number
+                setRevealedRound(round.round_number)
                 setRounds(current => [...current, round])
               }
             } else if (item.event === "outcome") {
               terminal.current = true
-              setOutcome(item.data as Outcome)
+              const result = item.data as Outcome
+              setCelebrate(isVerifiedFit(result))
+              setOutcome(result)
               return
             }
           }
-          if (exhausted) return
-        } catch {
+          if (stuck) {
+            await waitToReconnect(8000, signal)
+            continue
+          }
+        } catch (error) {
           if (signal.aborted) return
+          if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+            setUnavailable()
+            return
+          }
         }
         if (signal.aborted) return
         setConnection("reconnecting")
@@ -206,7 +252,6 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
       const result = await api<{ negotiation_id?: string }>(token, `/negotiations/${id}/${action}`, { method: "POST" })
       if (result.negotiation_id) navigate(`/negotiations/${result.negotiation_id}`)
       else if (action === "start") {
-        setProgress(current => ({ ...current, run_retryable: false, run_budget_exhausted: false }))
         setConnection("connecting")
         setStreamVersion(current => current + 1)
       }
@@ -222,21 +267,24 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
 
   if (connection === "closed") return <ErrorMessage error="The transcript is unavailable. Sign in again or return to your negotiations." />
 
-  const paused = (progress.run_budget_exhausted || progress.run_retryable) && !outcome
-  const pausedByProviders = progress.run_budget_exhausted && progress.run_retryable
-  const missingPrices = outcome?.state === "FLAGGED_GAP" && !rounds.length &&
+  const paused = (progress.execution?.status === "stuck" || progress.run_budget_exhausted || progress.run_retryable) && !outcome
+  const canResume = progress.execution?.can_resume ?? progress.run_retryable
+  const facts = outcome?.result_facts
+  const missingPrices = facts ? facts.kind === "unpriced" : outcome?.state === "FLAGGED_GAP" && !rounds.length &&
     outcome.outcome.conflicting_constraints.length === 1 && outcome.outcome.conflicting_constraints[0] === "venue"
   const accepted = outcome?.state === "ACCEPTED"
-  const minimumGuests = Math.max(...negotiation.submissions.map(side => side.minimum_guest_count))
-  const maximumGuests = Math.min(...negotiation.submissions.map(side => side.guest_count))
+  const verifiedFit = isVerifiedFit(outcome)
+  const minimumGuests = facts?.minimum_guests ?? Math.max(...negotiation.submissions.map(side => side.minimum_guest_count))
+  const maximumGuests = facts?.maximum_guests ?? Math.min(...negotiation.submissions.map(side => side.guest_count))
   const guestGap = outcome?.state === "FLAGGED_GAP" &&
-    (outcome.outcome.explanation === "The guest ranges do not overlap." ||
+    ((facts && minimumGuests > maximumGuests) || outcome.outcome.explanation === "The guest ranges do not overlap." ||
       (missingPrices && negotiation.submissions.length === 2 && minimumGuests > maximumGuests))
   const resultTitle = accepted ? "Wedding plan found" : guestGap ? "The guest counts don’t overlap"
     : missingPrices ? "Venue prices are unavailable" : "No plan fits both families yet"
 
   return <section className="transcript" aria-label="Negotiation transcript">
     {outcome ? <article className="card stack final-outcome" data-result={accepted ? "accepted" : "review"}>
+      {celebrate && verifiedFit && <PlanCelebration />}
       <header className="progress-heading">
         <span className="result-symbol">{accepted ? <Check size={24} aria-hidden="true" /> : <ClipboardList size={24} aria-hidden="true" />}</span>
         <div>
@@ -244,11 +292,12 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
           <h2>{resultTitle}</h2>
         </div>
       </header>
-      {accepted ? <p>This plan fits both families’ submitted limits.</p> : missingPrices ? <p>
+      {accepted ? <p>This plan fits both families’ submitted limits. You have a starting point to review together.</p> : missingPrices ? <p>
         {guestGap && <>One family needs at least {minimumGuests.toLocaleString("en-IN")} guests and the other allows at most {maximumGuests.toLocaleString("en-IN")}. </>}
         Samjhauta couldn’t find published venue prices that fit this plan in {negotiation.city}, so this attempt finished without a priced plan.
-      </p> : <p>{guestGap ? "Neither family’s submitted guest range includes a number the other can accept."
-        : "We couldn’t find a proposal within both families’ submitted limits."}</p>}
+      </p> : <p>{guestGap
+        ? `One family needs at least ${minimumGuests.toLocaleString("en-IN")} guests and the other allows at most ${maximumGuests.toLocaleString("en-IN")}.`
+        : outcome.outcome.explanation}</p>}
 
       {missingPrices && <p className="result-next-step"><strong>Next step</strong> Compare your submissions or revise your choices. You can still review where both families agree.</p>}
       <div className="result-actions">
@@ -262,7 +311,16 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
       </div>
       <ErrorMessage error={error} />
 
-      {accepted ? <PlanDetails plan={outcome.outcome} negotiation={negotiation} /> : missingPrices ?
+      {accepted ? <>
+        <PlanDetails plan={outcome.outcome} negotiation={negotiation} />
+        {verifiedFit && <p className="caption">The estimate uses the upper end of each published price range.</p>}
+        {verifiedFit && <ul className="quote-sources">
+          {facts?.quotes.map(quote => <li key={quote.function}>
+            <span>{quote.function} · checked {new Date(quote.source_updated_at).toLocaleDateString("en-IN")}</span>
+            {quote.source?.startsWith("https://") && <a href={quote.source} target="_blank" rel="noreferrer">Published price source</a>}
+          </li>)}
+        </ul>}
+      </> : missingPrices ?
         <div className="stack result-details" id="planning-summary">
           <h3>What you can plan now</h3>
           <ProvisionalPlan negotiation={negotiation} />
@@ -272,13 +330,14 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
             <ul className="constraint-list">{outcome.outcome.conflicting_constraints.map(item => <li key={item}>{constraintLabel[item]}</li>)}</ul></div>
           <p>Review both submissions, then revise your choices in a new attempt. This result stays in your history.</p>
         </div>}
+      <ResultActions id={id} token={token} fit={verifiedFit} navigate={navigate} />
     </article> : paused ? <div className="card stack negotiation-progress" data-result="review">
       <div className="progress-heading">
         <span className="result-symbol"><CircleAlert size={24} aria-hidden="true" /></span>
-        <div><h2 aria-live="polite">Negotiation paused</h2><p className="muted">Your submissions and any completed rounds are saved.</p></div>
+        <div><h2 aria-live="polite">Negotiation paused</h2><p className="muted">Your submissions and any completed rounds are saved. {canResume ? "Resume when you’re ready." : "This attempt has reached its resume limit."}</p></div>
       </div>
       <div className="result-actions">
-        {pausedByProviders && <Button type="button" variant="outline" disabled={actionPending !== null} onClick={() => void requestAction("start")}>
+        {canResume && <Button type="button" variant="outline" disabled={actionPending !== null} onClick={() => void requestAction("start")}>
           {actionPending === "start" && <LoaderCircle className="working-icon" size={16} aria-hidden="true" />}
           {actionPending === "start" ? "Resuming…" : "Resume negotiation"}
         </Button>}
@@ -291,7 +350,8 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
       <h2 id="round-history-title">Negotiation rounds</h2>
       <ol className="transcript-rounds">
         {[...rounds].reverse().map((round, index) => <RoundCard key={round.round_number} round={round}
-          previous={rounds[rounds.length - index - 2]} negotiation={negotiation} accepted={index === 0 && accepted} />)}
+          previous={rounds[rounds.length - index - 2]} negotiation={negotiation} accepted={index === 0 && accepted}
+          reveal={round.round_number === revealedRound} />)}
       </ol>
     </section>}
   </section>

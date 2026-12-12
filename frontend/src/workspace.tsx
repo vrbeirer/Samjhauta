@@ -1,12 +1,12 @@
 import { ArrowLeft, ArrowRight, Check, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { ApiError, api, apiResponse, message, otherSide, participantName, sideName, stateName, type Invite, type InvitePreview, type Negotiation, type Side, type Submission, type Summary } from "./api"
+import { ApiError, api, apiResponse, executionName, message, otherSide, participantName, resultName, sideName, stateName, type Invite, type InvitePreview, type Negotiation, type Side, type Submission, type Summary } from "./api"
 import { SubmissionForm, SubmissionSummary } from "./submission"
 import { Transcript } from "./transcript"
 import { Button, ErrorMessage, Input } from "./ui"
-import { Flower, WeddingStatus } from "./wedding-art"
+import { WeddingAvatar, WeddingStatus, familyPortrait } from "./wedding-art"
 
-export function Dashboard({ token, navigate, historyOnly = false, profileName, preferredSide }: { token: string; navigate: (path: string) => void; historyOnly?: boolean; profileName?: string; preferredSide?: Side | "" }) {
+export function Dashboard({ token, userId, navigate, historyOnly = false, profileName, preferredSide }: { token: string; userId: string; navigate: (path: string) => void; historyOnly?: boolean; profileName?: string; preferredSide?: Side | "" }) {
   const [items, setItems] = useState<Summary[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -15,6 +15,8 @@ export function Dashboard({ token, navigate, historyOnly = false, profileName, p
   const [creating, setCreating] = useState(false)
   const [side, setSide] = useState<Side | "">(preferredSide ?? "")
   const pending = useRef<{ body: string; key: string } | null>(null)
+  const introKey = `samjhauta.intro.${userId}`
+  const [showIntro, setShowIntro] = useState(() => localStorage.getItem(introKey) !== "dismissed")
 
   const load = useCallback(async (cursor: string | null, signal?: AbortSignal) => {
     setError("")
@@ -67,18 +69,30 @@ export function Dashboard({ token, navigate, historyOnly = false, profileName, p
       <h1>{historyOnly ? "Negotiation history" : "Your negotiations"}</h1>
       <p className="muted">{historyOnly ? "See the plans you started or joined, and reopen their transcripts." : "Create a plan for one wedding, or return to a negotiation you’ve joined."}</p>
     </div>
+    {!historyOnly && showIntro && <section className="card stack dashboard-intro" aria-labelledby="first-plan">
+      <h2 id="first-plan">Your first wedding plan</h2>
+      <ol>
+        <li>Create a negotiation or open a family invitation.</li>
+        <li>Submit your family’s limits privately.</li>
+        <li>Review the result together once both families submit.</li>
+      </ol>
+      <Button type="button" variant="outline" onClick={() => {
+        localStorage.setItem(introKey, "dismissed")
+        setShowIntro(false)
+      }}>Dismiss walkthrough</Button>
+    </section>}
     <div className={historyOnly ? "stack" : "workspace-grid"}>
       <section className="card stack">
         <div className="section-heading"><Handshake size={21} aria-hidden="true" /><h2>Wedding plans</h2></div>
-        {loading && !items.length && <WeddingStatus label="Loading negotiations" />}
+        {loading && !items.length && <><WeddingStatus label="Opening your negotiations" /><p className="caption">After a period of inactivity the service can take about a minute to wake up.</p></>}
         <ErrorMessage error={error} />
-        {error && <Button type="button" variant="outline" onClick={() => void load(items.length ? cursor : null)}>Try again</Button>}
+        {error && <div className="empty-state"><WeddingAvatar portrait={familyPortrait[preferredSide || "dulhan"]} size={64} /><Button type="button" variant="outline" onClick={() => void load(items.length ? cursor : null)}>Try again</Button></div>}
         {!loading && !error && items.length === 0 && <div className="empty-state">
-          <Flower className="workspace-motif" />
+          <div className="empty-portraits"><WeddingAvatar portrait={familyPortrait.dulhan} size={64} /><WeddingAvatar portrait={familyPortrait.dulha} size={64} /></div>
           <h3>No negotiations yet</h3>
           <p className="muted">Creating a negotiation gives you a private invite to send. If the other family already invited you, open their link.</p>
         </div>}
-        {items.length > 0 && <ul className="plans-list">
+        {items.length > 0 && <ol className="plans-list plans-timeline">
           {items.map(item => <li key={item.id}>
             <a href={`/negotiations/${item.id}`} onClick={event => {
               if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
@@ -86,12 +100,13 @@ export function Dashboard({ token, navigate, historyOnly = false, profileName, p
                 navigate(`/negotiations/${item.id}`)
               }
             }}>
-              <div><strong>{item.city}</strong><span>{participantName(item, item.side)} · {stateName[item.state]}</span>
+              <div><strong>{item.city}</strong><span className="timeline-status">{item.result_kind ? resultName[item.result_kind] : item.execution?.status && item.execution.status !== "done" ? executionName[item.execution.status] : stateName[item.state]}</span>
+                {item.created_at && <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</time>}
                 <span>{item.member_names?.[otherSide[item.side]] ? `With ${item.member_names[otherSide[item.side]]}` : "Other family’s name unavailable"}</span></div>
               <ArrowRight size={18} aria-hidden="true" />
             </a>
           </li>)}
-        </ul>}
+        </ol>}
         {cursor && !error && <Button type="button" variant="outline" disabled={loading} onClick={() => void load(cursor)}>Load more</Button>}
       </section>
       {!historyOnly && <form className="card stack" onSubmit={create}>
@@ -333,13 +348,13 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
     if (shared) heading.current?.focus({ preventScroll: true })
   }, [id, navigate, shared, sharedRoute, state])
   useEffect(() => {
-    if (!(state === "CREATED" && submitted)) return
+    if (state !== "CREATED") return
     const controller = new AbortController()
     const timer = window.setInterval(() => {
       if (!document.hidden) void load(controller.signal)
-    }, 15000)
+    }, 8000)
     return () => { window.clearInterval(timer); controller.abort() }
-  }, [state, submitted, load])
+  }, [state, load])
 
   return <>
     <Button type="button" variant="ghost" className="back-button" onClick={() => navigate("/app")}>
@@ -348,7 +363,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
     <ErrorMessage error={error} />
     {!negotiation && (error
       ? <Button type="button" variant="outline" onClick={refresh} disabled={busy}>Try again</Button>
-      : <WeddingStatus label="Loading negotiation" />)}
+      : <><WeddingStatus label="Opening this negotiation" /><p className="caption">After a period of inactivity the service can take about a minute to wake up.</p></>)}
     {negotiation && <>
       <div className={`page-heading detail-heading${shared ? " shared-heading" : ""}`}>
         <div>
@@ -364,6 +379,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
         </div>
         <Button type="button" variant="outline" onClick={refresh} disabled={busy}><RefreshCw className={busy ? "working-icon" : undefined} size={16} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh status"}</Button>
       </div>
+      {!shared && !submitted && negotiation.other_submitted && <p role="status" className="notice turn-notice"><Check size={16} aria-hidden="true" /> The other family has submitted. It’s your turn.</p>}
       {!shared ?
         <div className="workspace-grid">
           <SubmissionForm negotiation={negotiation} token={token} onSaved={load} onRefresh={load} draft={draft} />

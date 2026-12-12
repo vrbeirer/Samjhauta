@@ -27,7 +27,11 @@ export type SubmissionInput = {
   flexibility_notes: string | null
 }
 export type Submission = SubmissionInput & { side: Side; submitted_at: string }
-export type Summary = { id: string; city: string; state: State; side: Side; host_name?: string | null; member_names?: Partial<Record<Side, string>> }
+export type Execution = { status: "waiting" | "queued" | "running" | "stuck" | "done"; can_resume: boolean; retry_at?: string | null }
+export const executionName = { waiting: "Waiting for submissions", queued: "Queued", running: "In progress", stuck: "Needs attention", done: "Complete" }
+export type ResultKind = "fit" | "conflict" | "unpriced"
+export const resultName = { fit: "Plan fits both submissions", conflict: "Some limits don’t fit", unpriced: "Venue pricing incomplete" }
+export type Summary = { id: string; city: string; state: State; side: Side; host_name?: string | null; member_names?: Partial<Record<Side, string>>; execution?: Execution; result_kind?: ResultKind | null; created_at?: string | null }
 export type InvitePreview = { host_name: string | null; side: Side }
 export type VenueReference = { name: string; source: string; vegetarian_paise: number; non_vegetarian_paise: number }
 export type Negotiation = Summary & {
@@ -37,6 +41,7 @@ export type Negotiation = Summary & {
   run_retryable: boolean
   run_budget_exhausted: boolean
   venue_reference?: VenueReference | null
+  other_submitted?: boolean
 }
 export type Plan = {
   allocations_paise: Partial<Record<WeddingFunction, number>>
@@ -54,9 +59,17 @@ export type Round = {
   mediator_note: string
 }
 export type Outcome =
-  | { state: "ACCEPTED"; outcome: Plan }
-  | { state: "FLAGGED_GAP"; outcome: { conflicting_constraints: ("budget" | "functions" | "guest_count" | "venue")[]; explanation: string } }
-export type LiveState = Pick<Negotiation, "state" | "run_retryable" | "run_budget_exhausted"> & { round_number: number | null }
+  | { state: "ACCEPTED"; outcome: Plan; result_facts?: ResultFacts }
+  | { state: "FLAGGED_GAP"; outcome: { conflicting_constraints: ("budget" | "functions" | "guest_count" | "venue")[]; explanation: string }; result_facts?: ResultFacts }
+export type ResultFacts = {
+  kind: ResultKind
+  minimum_guests: number
+  maximum_guests: number
+  required_functions: WeddingFunction[]
+  pricing: "verified" | "incomplete" | "not_checked"
+  quotes: { function: WeddingFunction; source: string | null; source_updated_at: string }[]
+}
+export type LiveState = Pick<Negotiation, "state" | "run_retryable" | "run_budget_exhausted" | "execution"> & { round_number: number | null }
 export type Invite = {
   status: "active" | "redeemed" | "revoked" | "expired" | "unavailable"
   expires_at: string | null
@@ -73,7 +86,7 @@ export const stateName: Record<State, string> = {
   BOTH_SIDES_SUBMITTED: "Submissions received",
   VENDOR_GROUNDING: "Checking prices",
   NEGOTIATING: "Negotiation in progress",
-  ACCEPTED: "Plan accepted",
+  ACCEPTED: "Plan fits submissions",
   FLAGGED_GAP: "Needs review",
 }
 
