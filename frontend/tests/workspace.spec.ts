@@ -190,7 +190,7 @@ test("missing venue prices show a finished result with a next step", async ({ pa
   await expect(page).toHaveURL(new RegExp(`/negotiations/${next}$`))
 })
 
-test("a paused run resumes and only a verified fit unlocks the plan summary", async ({ page }) => {
+test("a paused legacy run resumes and describes a hall-only result honestly", async ({ page }) => {
   const id = "68212ff9-3930-40ee-a9a8-b239ea979d84"
   const root = "**/api/v1/negotiations/" + id
   let resumed = false
@@ -233,9 +233,9 @@ test("a paused run resumes and only a verified fit unlocks the plan summary", as
   await expect(page.getByRole("heading", { name: "Negotiation paused" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
   await page.getByRole("button", { name: "Resume negotiation" }).click()
-  await expect(page.getByRole("heading", { name: "Wedding plan found" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Download plan summary" })).toBeVisible()
-  await expect(page.locator(".plan-celebration")).toHaveCount(1)
+  await expect(page.getByRole("heading", { name: "Venue rental fits" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
+  await expect(page.locator(".plan-celebration")).toHaveCount(0)
 })
 
 test("two verified families submit privately, watch a live negotiation, and start a fresh attempt", async ({ browser }) => {
@@ -274,6 +274,11 @@ test("two verified families submit privately, watch a live negotiation, and star
     const creation = await created
     expect(creation.ok()).toBeTruthy()
     negotiationId = (await creation.json()).negotiation.id
+    const legacy = await fetch(`${supabase}/rest/v1/negotiations?id=eq.${negotiationId}`, {
+      method: "PATCH", headers: { ...admin, "Content-Type": "application/json" }, body: JSON.stringify({ decision_version: 2 }),
+    })
+    expect(legacy.ok).toBeTruthy()
+    await owner.reload()
     await expect(owner.getByRole("heading", { name: "Asha Rao" })).toBeVisible()
     await expect(owner.getByLabel("Invitation link")).toHaveValue(/\/join#token=[a-f0-9]{64}$/)
     const invite = await owner.getByLabel("Invitation link").inputValue()
@@ -347,11 +352,11 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(guest.getByRole("link", { name: "View previous attempt" })).toHaveAttribute("href", `/negotiations/${negotiationId}`)
     successorId = new URL(guest.url()).pathname.split("/").at(-1)!
     await expect(guest.getByLabel("Maximum contribution (₹)")).toHaveValue("100000")
-    await expect(guest.getByLabel(/Venue preference in/)).toHaveValue("Family B hall")
+    await expect(guest.getByLabel("Venue preference", { exact: true })).toHaveValue("Family B hall")
     await owner.goto(`/negotiations/${successorId}`)
     await expect(owner.getByLabel("Maximum contribution (₹)")).toHaveValue("125000.05")
-    await expect(owner.getByLabel(/Venue preference in/)).toHaveValue("Family A hall")
-    await guest.getByLabel(/Venue preference in/).fill("Family B revised hall")
+    await expect(owner.getByLabel("Venue preference", { exact: true })).toHaveValue("Family A hall")
+    await guest.getByLabel("Venue preference", { exact: true }).fill("Family B revised hall")
     await guest.getByRole("button", { name: "Save submission", exact: true }).click()
     await expect(guest.getByRole("status")).toContainText("Your submission was saved.")
     await expect(owner.getByText("Family B revised hall", { exact: true })).toHaveCount(0)
@@ -402,6 +407,112 @@ test("two verified families submit privately, watch a live negotiation, and star
       const { users } = await response.json()
       await Promise.all(users.filter((user: { email: string }) => emails.includes(user.email))
         .map((user: { id: string }) => fetch(`${supabase}/auth/v1/admin/users/${user.id}`, { headers: admin, method: "DELETE" })))
+    }
+  }
+})
+
+test("different families negotiate a changed full-budget proposal and both confirm it", async ({ browser }, testInfo) => {
+  test.skip(!secret, "Use the isolated local Supabase stack")
+  const [a, b] = crypto.getRandomValues(new Uint8Array(2))
+  const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: { "X-Forwarded-For": "198.18." + a + "." + b } })
+  const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, extraHTTPHeaders: { "X-Forwarded-For": "198.19." + a + "." + b } })
+  const owner = await ownerContext.newPage()
+  const guest = await guestContext.newPage()
+  const emails = ["wedding-owner-" + crypto.randomUUID() + "@example.com", "wedding-guest-" + crypto.randomUUID() + "@example.com"]
+  const admin = { apikey: secret! }
+  const project = new URL("../../", import.meta.url)
+  const venv = fileURLToPath(new URL(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python", project))
+  const python = process.env.SAMJHAUTA_TEST_PYTHON || (existsSync(venv) ? venv : "python")
+  let id = ""
+  async function work(round: number) {
+    await promisify(execFile)(python, ["-m", "supabase.tests.browser_worker", id, String(round)], { cwd: fileURLToPath(project), timeout: 30000 })
+  }
+  async function enter(page: Page, city: string, venue: string, functionName: string, budget: string, low: string, high: string, hall: string) {
+    await page.getByLabel("Maximum contribution (₹)").fill(budget)
+    await page.getByRole("checkbox", { name: functionName, exact: true }).check()
+    await page.getByRole("checkbox", { name: functionName + " is required", exact: true }).check()
+    await page.getByLabel("Minimum count").fill(low)
+    await page.getByLabel("Maximum guests").fill(high)
+    await page.getByLabel("Preferred city").fill(city)
+    await page.getByLabel("Venue preference", { exact: true }).fill(venue)
+    await page.getByText("Enter your own quotes or costs (optional)").click()
+    await page.getByLabel("Venue rental per function (₹)").fill(hall)
+    await page.getByRole("button", { name: "Save submission", exact: true }).click()
+  }
+  async function confirm(page: Page) {
+    await page.getByRole("checkbox", { name: /I reviewed the full budget/ }).check()
+    await page.getByRole("button", { name: "Confirm this proposal" }).click()
+  }
+  try {
+    await owner.goto("/signin")
+    await signUp(owner, emails[0])
+    await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
+    await owner.goto("/")
+    await expect(owner.getByRole("link", { name: "Your profile" })).toBeVisible()
+    await expect(owner.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0)
+    await owner.getByRole("link", { name: "Open your plans" }).click()
+    await owner.getByLabel("Your name").fill("Dulhan Test")
+    await owner.getByLabel("Wedding city").fill("Bengaluru browser " + crypto.randomUUID().slice(0, 8))
+    await owner.getByLabel("Your side").selectOption("dulhan")
+    const created = owner.waitForResponse(response => response.url().endsWith("/api/v1/negotiations") && response.request().method() === "POST")
+    await owner.getByRole("button", { name: "Create negotiation" }).click()
+    id = (await (await created).json()).negotiation.id
+    const invite = await owner.getByLabel("Invitation link").inputValue()
+    await guest.goto(invite)
+    await signUp(guest, emails[1])
+    await guest.getByLabel("Your name").fill("Dulha Test")
+    await guest.getByRole("button", { name: "Accept invitation" }).click()
+    await enter(owner, "Bengaluru", "Lantern Gardens", "Wedding", "400000", "80", "150", "60000")
+    await expect(guest.getByText("The other family has submitted. It’s your turn.")).toBeVisible()
+    await expect(guest.getByText("Lantern Gardens", { exact: true })).toHaveCount(0)
+    await enter(guest, "Mumbai", "Harbour Hall", "Reception", "700000", "110", "200", "45000")
+    await expect(guest.getByRole("heading", { name: "Your shared negotiation" })).toBeVisible()
+    await work(1)
+    const first = guest.getByRole("article").filter({ has: guest.getByRole("heading", { name: "First proposal" }) })
+    await expect(first).toContainText("contribution limits, preferred cities, preferred venues, guest ranges, required functions.")
+    await expect(first.getByRole("region", { name: "Full wedding budget" }).locator(".budget-lines > li")).toHaveCount(6)
+    await expect(first).toContainText("Entered by a family")
+    await expect(first).toContainText("per guest per meal")
+    await expect(first).toContainText("₹7,02,100")
+    await expect(first.getByRole("link", { name: "Go to your response" })).toBeVisible()
+    await guest.setViewportSize({ width: 320, height: 844 })
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    await guest.setViewportSize({ width: 390, height: 844 })
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await guest.screenshot({ path: testInfo.outputPath("first-proposal-mobile.png"), fullPage: true })
+    await confirm(guest)
+    await expect(guest.getByRole("status").filter({ hasText: "Your response is saved." })).toBeVisible()
+    await expect(guest.getByRole("heading", { name: "Wedding plan confirmed by both families" })).toHaveCount(0)
+    await owner.getByText("Edit my terms or add quotes for the next round").click()
+    await owner.getByLabel("Maximum guests").fill("140")
+    await owner.getByRole("button", { name: "Send revised terms" }).click()
+    await expect(owner.getByText(/Comparing a counterproposal|Proposal queued/)).toBeVisible()
+    await work(2)
+    await expect(owner.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
+    await expect(guest.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
+    await expect(guest.getByRole("region", { name: "Full wedding budget" }).first()).toContainText("₹6,07,700")
+    await expect(guest.getByRole("region", { name: "Earlier proposals" })).toContainText("Round 1")
+    await expect(guest.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
+    await confirm(owner)
+    await expect(owner.getByRole("status").filter({ hasText: "Your response is saved." })).toBeVisible()
+    await confirm(guest)
+    for (const page of [owner, guest])
+      await expect(page.getByRole("heading", { name: "Wedding plan confirmed by both families" })).toBeVisible()
+    const download = guest.waitForEvent("download")
+    await guest.getByRole("button", { name: "Download plan summary" }).click()
+    expect((await readFile(await (await download).path())).subarray(0, 5).toString()).toBe("%PDF-")
+    await owner.getByRole("button", { name: "Sign out", exact: true }).click()
+    await owner.goto("/")
+    await expect(owner.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Sign in" })).toBeVisible()
+    await expect(owner.getByRole("link", { name: "Your profile" })).toHaveCount(0)
+  } finally {
+    await Promise.all([ownerContext.close(), guestContext.close()])
+    if (id) await fetch(supabase + "/rest/v1/negotiations?id=eq." + id, { headers: admin, method: "DELETE" })
+    const response = await fetch(supabase + "/auth/v1/admin/users?per_page=1000", { headers: admin })
+    if (response.ok) {
+      const { users } = await response.json()
+      await Promise.all(users.filter((user: { email: string }) => emails.includes(user.email))
+        .map((user: { id: string }) => fetch(supabase + "/auth/v1/admin/users/" + user.id, { headers: admin, method: "DELETE" })))
     }
   }
 })

@@ -1,10 +1,22 @@
 import { ArrowLeft, ArrowRight, Check, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { ApiError, api, apiResponse, executionName, message, otherSide, participantName, resultName, sideName, stateName, type Invite, type InvitePreview, type Negotiation, type Side, type Submission, type Summary } from "./api"
+import { ApiError, api, apiResponse, executionName, message, otherSide, participantName, resultName, sideName, stateName, type Invite, type InvitePreview, type Negotiation, type Side, type Submission, type SubmissionInput, type Summary } from "./api"
 import { SubmissionForm, SubmissionSummary } from "./submission"
 import { Transcript } from "./transcript"
+import { WeddingNegotiation } from "./wedding-negotiation"
 import { Button, ErrorMessage, Input } from "./ui"
 import { WeddingAvatar, WeddingStatus, familyPortrait } from "./wedding-art"
+
+function planStatus(item: Summary) {
+  if (item.decision_version === 3) {
+    if (item.state === "ACCEPTED") return "Confirmed by both families"
+    if (item.state === "FLAGGED_GAP") return "No agreement after four rounds"
+    if (item.state === "NEGOTIATING" && item.execution?.status === "waiting") return "Awaiting family responses"
+  }
+  if (item.result_kind) return resultName[item.result_kind]
+  if (item.execution && item.execution.status !== "done") return executionName[item.execution.status]
+  return stateName[item.state]
+}
 
 export function Dashboard({ token, userId, navigate, historyOnly = false, profileName, preferredSide }: { token: string; userId: string; navigate: (path: string) => void; historyOnly?: boolean; profileName?: string; preferredSide?: Side | "" }) {
   const [items, setItems] = useState<Summary[]>([])
@@ -45,7 +57,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
     setCreateError("")
     const fields = new FormData(event.currentTarget)
     const city = String(fields.get("city")).trim()
-    if (!city) return setCreateError("Enter the city you agreed on.")
+    if (!city) return setCreateError("Enter a starting city.")
     const hostName = String(fields.get("host_name")).trim()
     if (!hostName || !side) return setCreateError("Enter your name and choose your family’s side.")
     const body = JSON.stringify({ city, side, host_name: hostName })
@@ -100,7 +112,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
                 navigate(`/negotiations/${item.id}`)
               }
             }}>
-              <div><strong>{item.city}</strong><span className="timeline-status">{item.result_kind ? resultName[item.result_kind] : item.execution?.status && item.execution.status !== "done" ? executionName[item.execution.status] : stateName[item.state]}</span>
+              <div><strong>{item.city}</strong><span className="timeline-status">{planStatus(item)}</span>
                 {item.created_at && <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</time>}
                 <span>{item.member_names?.[otherSide[item.side]] ? `With ${item.member_names[otherSide[item.side]]}` : "Other family’s name unavailable"}</span></div>
               <ArrowRight size={18} aria-hidden="true" />
@@ -113,6 +125,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
         <div className="section-heading"><Plus size={21} aria-hidden="true" /><h2>New negotiation</h2></div>
         <label>Your name<Input name="host_name" autoComplete="name" defaultValue={profileName} required maxLength={80} /></label>
         <label>Wedding city<Input name="city" required maxLength={120} placeholder="For example, Mumbai" /></label>
+        <p className="caption">This is a starting city. Each family can choose its own preference when submitting.</p>
         <label>Your side
           <select className="control" name="side" required value={side} onChange={event => setSide(event.target.value === "dulha" || event.target.value === "dulhan" ? event.target.value : "")}>
             <option value="" disabled>Choose your side</option>
@@ -310,6 +323,14 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
       if (data.state === "CREATED" && data.previous_attempt_id && data.submissions.length === 0) {
         const previous = await api<Negotiation>(token, `/negotiations/${data.previous_attempt_id}`, { signal }).catch(() => null)
         prior = previous?.submissions.find(item => item.side === data.side)
+        if (prior && previous?.decision_version === 3) {
+          const previousRounds = await api<{ wedding_rounds: { responses: Partial<Record<Side, { revision?: SubmissionInput }>> }[] }>(
+            token, `/negotiations/${data.previous_attempt_id}/snapshot`, { signal },
+          ).catch(() => null)
+          const revised = previousRounds?.wedding_rounds.slice().reverse()
+            .find(round => round.responses[data.side]?.revision)?.responses[data.side]?.revision
+          if (revised) prior = { ...prior, ...revised }
+        }
       }
       if (!signal?.aborted && request === requestVersion.current) {
         setDraft(prior)
@@ -367,7 +388,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
     {negotiation && <>
       <div className={`page-heading detail-heading${shared ? " shared-heading" : ""}`}>
         <div>
-          <p className="eyebrow"><MapPin size={15} aria-hidden="true" /> {negotiation.city}</p>
+          <p className="eyebrow"><MapPin size={15} aria-hidden="true" /> {negotiation.decision_version === 3 ? "Starting city · " : ""}{negotiation.city}</p>
           <h1 ref={heading} tabIndex={-1}>{shared ? "Your shared negotiation" : participantName(negotiation, negotiation.side)}</h1>
           {negotiation.host_name && <p className="muted">Invitation from <strong>{negotiation.host_name}</strong></p>}
           {!shared && <p className="muted">{submitted
@@ -390,21 +411,29 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
             </aside>}
         </div> :
         <div className="shared-workspace">
-          <Transcript negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} />
-          <section className="family-comparison" id="family-submissions" aria-labelledby="family-submissions-title">
-            <header>
-              <h2 id="family-submissions-title">What each family submitted</h2>
-              <p className="muted"><LockKeyhole size={15} aria-hidden="true" /> Both families can view these details. Editing is closed.</p>
-            </header>
-            <div className="summary-grid">{(["dulhan", "dulha"] as const).map(side => {
-              const submission = negotiation.submissions.find(item => item.side === side)
-              return submission && <SubmissionSummary key={side} submission={submission} ownSide={side === negotiation.side} name={participantName(negotiation, side)} />
-            })}</div>
-          </section>
+          {negotiation.decision_version === 3
+            ? <WeddingNegotiation negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} refreshVersion={inviteVersion} />
+            : <Transcript negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} />}
+          {negotiation.decision_version === 3
+            ? <details className="card round-costs original-submissions"><summary>Original family submissions</summary><FamilySubmissions negotiation={negotiation} /></details>
+            : <FamilySubmissions negotiation={negotiation} />}
         </div>}
       <NegotiationDataActions negotiation={negotiation} token={token} onDeleted={() => navigate("/app", true)} onUnavailable={load} />
     </>}
   </>
+}
+
+function FamilySubmissions({ negotiation }: { negotiation: Negotiation }) {
+  return <section className="family-comparison" id="family-submissions" aria-labelledby="family-submissions-title">
+    <header>
+      <h2 id="family-submissions-title">What each family submitted</h2>
+      <p className="muted"><LockKeyhole size={15} aria-hidden="true" /> Both families can view these original answers.</p>
+    </header>
+    <div className="summary-grid">{(["dulhan", "dulha"] as const).map(side => {
+      const submission = negotiation.submissions.find(item => item.side === side)
+      return submission && <SubmissionSummary key={side} submission={submission} ownSide={side === negotiation.side} name={participantName(negotiation, side)} />
+    })}</div>
+  </section>
 }
 
 export function JoinView({ inviteToken, invitation, token, email, displayName, onJoined, onDismiss }: {

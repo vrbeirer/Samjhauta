@@ -35,6 +35,12 @@ from backend.vendor_pricing import (
     covers_functions,
     fits_seated_capacity,
 )
+from backend.wedding_rounds import (
+    WeddingRound,
+    build_round,
+    city_for,
+    positions_for_round,
+)
 
 logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 2
@@ -52,7 +58,8 @@ class ClaimedRun(BaseModel):
     grounding: list[VenueEstimate] | None
     rounds: list[NegotiationRound]
     round_limit: Literal[4, 5] = MAX_ROUNDS
-    decision_version: Literal[1, 2] = 1
+    decision_version: Literal[1, 2, 3] = 1
+    wedding_rounds: list[WeddingRound] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
     def validate_checkpoint(self) -> Self:
@@ -99,6 +106,56 @@ async def vendor_grounding(
 
 ClaimResult = TypeAdapter(ClaimedRun | None)
 CheckpointResult = TypeAdapter(bool)
+
+
+async def process_wedding_round(database: httpx.AsyncClient, run: ClaimedRun) -> None:
+    target = {
+        "p_negotiation_id": str(run.negotiation_id),
+        "p_lease_token": str(run.lease_token),
+    }
+    try:
+        positions = positions_for_round(run.submissions, run.wedding_rounds)
+        functions = sorted(
+            {f for position in positions.values() for f in position.functions}
+        )
+        cities = {
+            city_for(position, run.city).casefold(): city_for(position, run.city)
+            for position in positions.values()
+        }
+        estimates = await asyncio.gather(
+            *(
+                cached_prices(
+                    database,
+                    PricingLookup(city=city, functions=functions),
+                    verified_only=True,
+                )
+                for city in cities.values()
+            )
+        )
+        safe_quotes = {
+            city: [q for q in quotes if not blocked_filters(q.model_dump(mode="json"))]
+            for city, quotes in zip(cities, estimates, strict=True)
+        }
+        with traced(
+            "negotiation.wedding_round", round_number=len(run.wedding_rounds) + 1
+        ):
+            completed = build_round(
+                run.city, positions, safe_quotes, run.wedding_rounds
+            )
+        data = completed.model_dump(mode="json")
+        if blocked_filters(data):
+            raise GroundingUnavailable("The proposal did not pass the output filter.")
+        await rpc(
+            database,
+            "save_wedding_round",
+            {**target, "p_round": data},
+            CheckpointResult,
+        )
+    except (httpx.HTTPError, GroundingUnavailable, ValidationError):
+        logger.warning(
+            "negotiation_wedding_round_retry", extra={"run_id": str(run.run_id)}
+        )
+        await rpc(database, "retry_negotiation_decision", target, CheckpointResult)
 
 
 async def process_decision(database: httpx.AsyncClient, run: ClaimedRun) -> None:
@@ -164,6 +221,9 @@ async def process_available_run(
     run = await rpc(database, "claim_negotiation_run", {}, ClaimResult)
     if run is None:
         return False
+    if run.decision_version == 3:
+        await process_wedding_round(database, run)
+        return True
     if run.decision_version == 2:
         await process_decision(database, run)
         return True

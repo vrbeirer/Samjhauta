@@ -15,6 +15,7 @@
 .home-nav nav { display: flex; align-items: center; gap: 24px; font-size: .875rem; font-weight: 500; }
 .home-nav nav a:hover, .home-footer > a:not(.wordmark):hover, .hero-link:hover { color: var(--gold-ink); }
 .nav-signin, .hero-link { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; }
+.home-profile { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; border-radius: 50%; }
 .nav-signin { padding-inline: 16px; border: 1px solid var(--gold-foil); border-radius: 10px; background: var(--card); }
 
 .home-frame {

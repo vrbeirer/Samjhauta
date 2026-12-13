@@ -17,6 +17,15 @@ export type Side = "dulhan" | "dulha"
 export type State = "CREATED" | "BOTH_SIDES_SUBMITTED" | "VENDOR_GROUNDING" | "NEGOTIATING" | "ACCEPTED" | "FLAGGED_GAP"
 export const weddingFunctions = ["engagement", "sangeet", "wedding", "reception"] as const
 export type WeddingFunction = typeof weddingFunctions[number]
+export type WeddingPreferences = {
+  city: string
+  venue_per_event_paise?: number | null
+  tax_paise?: number | null
+  catering_per_guest_paise?: number | null
+  decor_paise?: number | null
+  photography_paise?: number | null
+  transport_paise?: number | null
+}
 export type SubmissionInput = {
   budget_paise: number
   functions: WeddingFunction[]
@@ -25,13 +34,14 @@ export type SubmissionInput = {
   minimum_guest_count: number
   venue_preference: string
   flexibility_notes: string | null
+  wedding_preferences?: WeddingPreferences | null
 }
 export type Submission = SubmissionInput & { side: Side; submitted_at: string }
 export type Execution = { status: "waiting" | "queued" | "running" | "stuck" | "done"; can_resume: boolean; retry_at?: string | null }
 export const executionName = { waiting: "Waiting for submissions", queued: "Queued", running: "In progress", stuck: "Needs attention", done: "Complete" }
 export type ResultKind = "fit" | "conflict" | "unpriced"
-export const resultName = { fit: "Plan fits both submissions", conflict: "Some limits don’t fit", unpriced: "Venue pricing incomplete" }
-export type Summary = { id: string; city: string; state: State; side: Side; host_name?: string | null; member_names?: Partial<Record<Side, string>>; execution?: Execution; result_kind?: ResultKind | null; created_at?: string | null }
+export const resultName = { fit: "Saved cost estimate", conflict: "Some limits don’t fit", unpriced: "Venue pricing incomplete" }
+export type Summary = { id: string; city: string; state: State; side: Side; host_name?: string | null; member_names?: Partial<Record<Side, string>>; execution?: Execution; result_kind?: ResultKind | null; created_at?: string | null; decision_version?: 1 | 2 | 3 }
 export type InvitePreview = { host_name: string | null; side: Side }
 export type VenueReference = { name: string; source: string; vegetarian_paise: number; non_vegetarian_paise: number }
 export type Negotiation = Summary & {
@@ -86,7 +96,7 @@ export const stateName: Record<State, string> = {
   BOTH_SIDES_SUBMITTED: "Submissions received",
   VENDOR_GROUNDING: "Checking prices",
   NEGOTIATING: "Negotiation in progress",
-  ACCEPTED: "Plan fits submissions",
+  ACCEPTED: "Completed",
   FLAGGED_GAP: "Needs review",
 }
 

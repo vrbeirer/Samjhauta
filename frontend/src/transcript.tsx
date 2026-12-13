@@ -2,7 +2,7 @@ import { ArrowDown, Check, CircleAlert, ClipboardList, LoaderCircle } from "luci
 import { useEffect, useRef, useState } from "react"
 import { api, apiUrl, ApiError, message, rupees, participantName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
 import { ProvisionalPlan } from "./provisional-plan"
-import { PlanCelebration, ResultActions } from "./result-actions"
+import { ResultActions } from "./result-actions"
 import { Button, ErrorMessage } from "./ui"
 
 const constraintLabel = { budget: "Contribution limits", functions: "Required functions", guest_count: "Guest count", venue: "Venue and pricing" }
@@ -157,7 +157,6 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   const [actionPending, setActionPending] = useState<"start" | "attempts" | null>(null)
   const [streamVersion, setStreamVersion] = useState(0)
   const [revealedRound, setRevealedRound] = useState<number | null>(null)
-  const [celebrate, setCelebrate] = useState(false)
   const cursor = useRef(0)
   const terminal = useRef(false)
 
@@ -172,7 +171,6 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
     }
     async function connect() {
       let delay = 1000
-      let observedActive = false
       while (!signal.aborted && !terminal.current) {
         try {
           const snapshot = await api<Snapshot>(token, `/negotiations/${id}/snapshot`, { signal })
@@ -182,11 +180,9 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
           cursor.current = snapshot.rounds.at(-1)?.round_number ?? 0
           if (snapshot.outcome) {
             terminal.current = true
-            setCelebrate(observedActive && isVerifiedFit(snapshot.outcome))
             setOutcome(snapshot.outcome)
             return
           }
-          observedActive = true
           if (snapshot.progress.execution?.status === "stuck") {
             setConnection("connected")
             await waitToReconnect(8000, signal)
@@ -219,7 +215,6 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
             } else if (item.event === "outcome") {
               terminal.current = true
               const result = item.data as Outcome
-              setCelebrate(isVerifiedFit(result))
               setOutcome(result)
               return
             }
@@ -279,20 +274,19 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
   const guestGap = outcome?.state === "FLAGGED_GAP" &&
     ((facts && minimumGuests > maximumGuests) || outcome.outcome.explanation === "The guest ranges do not overlap." ||
       (missingPrices && negotiation.submissions.length === 2 && minimumGuests > maximumGuests))
-  const resultTitle = accepted ? "Wedding plan found" : guestGap ? "The guest counts don’t overlap"
+  const resultTitle = accepted ? outcome.outcome.cost_basis === "venue_rental" ? "Venue rental fits" : "Historical estimate" : guestGap ? "The guest counts don’t overlap"
     : missingPrices ? "Venue prices are unavailable" : "No plan fits both families yet"
 
   return <section className="transcript" aria-label="Negotiation transcript">
     {outcome ? <article className="card stack final-outcome" data-result={accepted ? "accepted" : "review"}>
-      {celebrate && verifiedFit && <PlanCelebration />}
       <header className="progress-heading">
         <span className="result-symbol">{accepted ? <Check size={24} aria-hidden="true" /> : <ClipboardList size={24} aria-hidden="true" />}</span>
         <div>
-          <p className="result-label" role="status">{accepted ? "Plan ready" : "Attempt complete"}</p>
+          <p className="result-label" role="status">{accepted ? "Estimate only" : "Attempt complete"}</p>
           <h2>{resultTitle}</h2>
         </div>
       </header>
-      {accepted ? <p>This plan fits both families’ submitted limits. You have a starting point to review together.</p> : missingPrices ? <p>
+      {accepted ? <p>This saved estimate covers the priced items shown below. The full wedding budget and both families’ confirmation are still outstanding.</p> : missingPrices ? <p>
         {guestGap && <>One family needs at least {minimumGuests.toLocaleString("en-IN")} guests and the other allows at most {maximumGuests.toLocaleString("en-IN")}. </>}
         Samjhauta couldn’t find published venue prices that fit this plan in {negotiation.city}, so this attempt finished without a priced plan.
       </p> : <p>{guestGap
@@ -330,7 +324,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
             <ul className="constraint-list">{outcome.outcome.conflicting_constraints.map(item => <li key={item}>{constraintLabel[item]}</li>)}</ul></div>
           <p>Review both submissions, then revise your choices in a new attempt. This result stays in your history.</p>
         </div>}
-      <ResultActions id={id} token={token} fit={verifiedFit} navigate={navigate} />
+      <ResultActions id={id} token={token} fit={false} navigate={navigate} />
     </article> : paused ? <div className="card stack negotiation-progress" data-result="review">
       <div className="progress-heading">
         <span className="result-symbol"><CircleAlert size={24} aria-hidden="true" /></span>

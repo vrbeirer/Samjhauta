@@ -275,3 +275,14 @@ textarea.control { resize: vertical; }
   .transcript-round[data-reveal="true"] { animation: none; }
   .plan-celebration { display: none; }
 }
+.budget-lines { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.budget-lines > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .75rem; padding-block-end: .5rem; border-bottom: 1px solid var(--border); }
+.budget-lines > li > strong { text-align: end; }
+.budget-lines small { display: inline-block; margin-inline-start: .4rem; }
+.budget-lines .caption { grid-column: 1 / -1; margin: 0; }
+.wedding-functions { text-transform: capitalize; }
+.wedding-proposal fieldset { border: 0; padding: 0; min-inline-size: 0; margin: .75rem 0 0; }
+.wedding-proposal .family-assessment { gap: .5rem; }
+.family-assessment h4 { font-weight: 600; }
+.original-submissions { margin-block-start: 1rem; }
+#proposal-response { scroll-margin-block-start: 1.5rem; }

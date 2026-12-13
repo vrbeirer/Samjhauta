@@ -2,6 +2,19 @@
 
 This contract describes the FastAPI and Supabase negotiation flow. `GET /health` returns `200 {"status":"ok"}`.
 
+## Collaborative wedding proposals (version 3)
+
+New attempts keep a starting city and accept separate city, venue, guest limits, requested and required functions, and contribution limits from each household. The initial submissions stay private under the existing member access rules until both submit. Each family can also enter venue rent per function, catering per guest per meal, and separate full-plan amounts for taxes, décor, photography, and transport.
+
+The worker uses the two families’ current terms and stored tariffs to produce a proposal and each family agent’s assessment. It keeps required functions and requires both guest ranges, known seating limits, and both contribution caps to fit before offering confirmation. City and venue are preferences each family decides on. The mediator proposes proportional shares using integer paise. A counterproposal can change the city, venue, guests, optional functions, scope, or price assumptions. Prior proposals and responses stay in the record.
+
+The result shows the six cost categories and the balance after all of them. A published tariff, family entry, or estimated allowance is labeled per line. For incomplete costs the current editable planning assumptions are ₹2,50,000 per unpriced venue booking, ₹1,000 per guest meal per function, ₹50,000 per function for décor, ₹75,000 for photography, ₹30,000 for transport, and an 18% reserve for taxes when a family has not provided a figure. These amounts are planning assumptions for comparison. Vendors determine their actual taxes, availability and charges.
+
+- `GET /api/v1/negotiations/{id}/snapshot` includes ordered `wedding_rounds` with the proposals, changes, family assessments and saved responses. `decision_version` on the detail identifies collaborative attempts. The UI refreshes the member-authorized snapshot while awaiting responses and proposals.
+- `POST /api/v1/negotiations/{id}/proposal-response` takes `round_number`, `action` of `confirm` or `revise`, and an optional `revision` in the submission format. Confirmation requires `acknowledge_costs: true`. The server atomically records one response per member per proposal. A duplicate response replays. A stale round or an attempt to edit an already saved response returns 409.
+- Two confirmations on the same affordable proposal lock the result and enable the plan-summary PDF. If either family requests changes, both families respond before another proposal is generated. At four rounds, any remaining disagreement closes the attempt without an agreement.
+- Version 3 accepted responses expose the complete `wedding_plan`. Older clients retain the legacy outcome shape for compatibility. Version 1 and 2 attempts retain their previous documents and history. A historical venue estimate is labeled separately from a confirmed full plan.
+
 ## Production decisions
 
 The second submission freezes both inputs and enqueues one durable run. The worker reads current stored offers and checks both guest ranges, required functions and contribution caps against an equal split. New results use zero model calls. They do not create rounds. Older completed records and persisted rounds remain readable.

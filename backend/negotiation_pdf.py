@@ -10,6 +10,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 from backend.agents.schemas import GapReport, NegotiationRound, Plan
 from backend.result_engine import ResultFacts
 from backend.submissions import SideSubmission
+from backend.wedding_rounds import WeddingRound
 
 PLUM = colors.HexColor("#552C41")
 GOLD = colors.HexColor("#A36D3C")
@@ -129,6 +130,7 @@ def wedding_pdf(
     member_names: dict[str, str] | None = None,
     facts: ResultFacts | None = None,
     summary_only: bool = False,
+    wedding_rounds: list[WeddingRound] | None = None,
 ) -> bytes:
     member_names = member_names or {}
     output = BytesIO()
@@ -141,12 +143,16 @@ def wedding_pdf(
         bottomMargin=55,
         title="Samjhauta | Wedding negotiation",
     )
+    latest = wedding_rounds[-1] if wedding_rounds else None
     story = [
         paragraph(
-            "Wedding plan summary" if summary_only else "Wedding negotiation", TITLE
+            ("Wedding plan summary" if latest else "Venue estimate")
+            if summary_only
+            else "Wedding negotiation",
+            TITLE,
         ),
         paragraph(
-            city
+            (latest.proposal.city if latest else city)
             if summary_only
             else f"{city}  ·  {STATE_LABEL[state]}  ·  {side_label(side, member_names)}",
             SUBTITLE,
@@ -154,10 +160,63 @@ def wedding_pdf(
     ]
     if host_name and not summary_only:
         story.append(paragraph(f"Invitation from {host_name}", SUBTITLE))
-    if isinstance(outcome, Plan):
+    if latest:
+        latest_plan = latest.proposal
         story.extend(
             [
-                paragraph("Plan fits both submissions", SECTION),
+                paragraph(
+                    "Confirmed by both families"
+                    if state == "ACCEPTED"
+                    else "Latest proposal · agreement pending"
+                    if state != "FLAGGED_GAP"
+                    else "No agreement after four rounds",
+                    SECTION,
+                ),
+                item("City and venue", f"{latest_plan.city} · {latest_plan.venue}"),
+                item(
+                    "Guests and functions",
+                    f"{latest_plan.guests:,} · {', '.join(latest_plan.functions)}",
+                ),
+                *[
+                    item(
+                        line.category.title(),
+                        f"{money(line.amount_paise)} · { {'quoted': 'Quoted', 'entered': 'Entered by a family', 'estimated': 'Estimated'}[line.provenance] } · {line.explanation}",
+                    )
+                    for line in latest_plan.costs
+                ],
+                *[
+                    item(line.category.title() + " source", source)
+                    for line in latest_plan.costs
+                    for source in line.sources
+                ],
+                item("Full planning budget", money(latest_plan.total_paise)),
+                item(
+                    "Remaining budget"
+                    if latest_plan.remaining_paise >= 0
+                    else "Over budget",
+                    money(abs(latest_plan.remaining_paise)),
+                ),
+                *[
+                    item(
+                        side_label(family, {} if summary_only else member_names),
+                        money(share),
+                    )
+                    for family, share in latest_plan.contributions_paise.items()
+                ],
+                paragraph(
+                    "Estimates and family entries are planning amounts. Confirm availability and final charges with vendors."
+                ),
+            ]
+        )
+    elif isinstance(outcome, Plan):
+        story.extend(
+            [
+                paragraph(
+                    "Venue rental estimate"
+                    if outcome.cost_basis == "venue_rental"
+                    else "Historical estimate",
+                    SECTION,
+                ),
                 *plan_items(outcome, {} if summary_only else member_names),
             ]
         )
@@ -218,6 +277,23 @@ def wedding_pdf(
             story.append(item("Flexibility notes", submission.flexibility_notes))
     else:
         story.append(paragraph("Your side has not submitted its preferences yet."))
+    for wedding_round in reversed(wedding_rounds or []):
+        story.extend(
+            [
+                paragraph(f"Proposal round {wedding_round.number}", SECTION),
+                item("Wedding estimate", money(wedding_round.proposal.total_paise)),
+                item("Changes", " ".join(wedding_round.changes)),
+                *[
+                    item(
+                        side_label(family, member_names),
+                        "Confirmed"
+                        if answer.action == "confirm"
+                        else "Requested changes",
+                    )
+                    for family, answer in wedding_round.responses.items()
+                ],
+            ]
+        )
     for round_ in reversed(rounds):
         story.append(Spacer(1, 4))
         story.append(

@@ -20,6 +20,7 @@ from pydantic import (
     StrictBool,
     TypeAdapter,
     ValidationError,
+    model_validator,
 )
 
 from backend.agents.schemas import GapReport, NegotiationRound, Plan
@@ -37,6 +38,7 @@ from backend.supabase import (
     server_headers,
     user_headers,
 )
+from backend.wedding_rounds import MAX_WEDDING_ROUNDS, WeddingProposal, WeddingRound
 
 router = APIRouter(prefix="/api/v1/negotiations", tags=["negotiations"])
 invites_router = APIRouter(prefix="/api/v1/invites", tags=["invites"])
@@ -50,7 +52,7 @@ State = Literal[
 ]
 NEGOTIATION_FIELDS = "id,city,state,previous_attempt_id,outcome,created_at,updated_at"
 LIVE_FIELDS = (
-    "state,outcome,result_facts,run_retryable,run_budget_exhausted,"
+    "state,outcome,result_facts,wedding_rounds,run_retryable,run_budget_exhausted,"
     "negotiation_rounds(round_number,proposal,side_reactions,mediator_note)"
 )
 RUN_FIELDS = "negotiation_runs(queued_at,claimed_at,active_lease,available_at,execution_attempts,resume_count)"
@@ -90,11 +92,21 @@ class Execution(BaseModel):
     retry_at: datetime | None = None
 
 
-def execution_status(state: State, run: RunTiming | None, retryable: bool) -> Execution:
+def execution_status(
+    state: State, run: RunTiming | None, retryable: bool, decision_version: int = 2
+) -> Execution:
     if state == "CREATED":
         return Execution(status="waiting")
     if state in ("ACCEPTED", "FLAGGED_GAP"):
         return Execution(status="done")
+    if (
+        decision_version == 3
+        and state == "NEGOTIATING"
+        and run
+        and run.available_at is None
+        and not retryable
+    ):
+        return Execution(status="waiting")
     now = datetime.now(UTC)
     if retryable or (
         run
@@ -167,6 +179,7 @@ class NegotiationDetail(Negotiation):
     member_names: dict[Side, str] = Field(default_factory=dict)
     execution: Execution
     other_submitted: bool = False
+    decision_version: Literal[1, 2, 3] = 2
 
 
 class StartedNegotiation(BaseModel):
@@ -231,6 +244,7 @@ class NegotiationSummary(BaseModel):
     created_at: datetime | None = None
     result_kind: Literal["fit", "conflict", "unpriced"] | None = None
     execution: Execution | None = None
+    decision_version: Literal[1, 2, 3] = 2
 
 
 class NegotiationPage(BaseModel):
@@ -260,6 +274,9 @@ class AcceptedOutcome(BaseModel):
     result_facts: ResultFacts | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    wedding_plan: WeddingProposal | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class FlaggedOutcome(BaseModel):
@@ -281,16 +298,23 @@ class LiveSnapshot(BaseModel):
     outcome: dict | None
     result_facts: ResultFacts | None = None
     negotiation_runs: RunTiming | None = None
+    wedding_rounds: list[WeddingRound] = Field(default_factory=list)
 
     def progress(self) -> LiveState:
         return LiveState(
             state=self.state,
             run_retryable=self.run_retryable,
             run_budget_exhausted=self.run_budget_exhausted,
-            execution=execution_status(
+            execution=Execution(status="waiting")
+            if (
+                self.state == "NEGOTIATING"
+                and self.wedding_rounds
+                and len(self.wedding_rounds[-1].responses) < 2
+            )
+            else execution_status(
                 self.state, self.negotiation_runs, self.run_retryable
             ),
-            round_number=len(self.negotiation_rounds) + 1
+            round_number=(len(self.wedding_rounds) or len(self.negotiation_rounds) + 1)
             if self.state == "NEGOTIATING"
             else None,
         )
@@ -300,6 +324,9 @@ class LiveSnapshot(BaseModel):
             return AcceptedOutcome(
                 outcome=Plan.model_validate(self.outcome),
                 result_facts=self.result_facts,
+                wedding_plan=self.wedding_rounds[-1].proposal
+                if self.wedding_rounds
+                else None,
             )
         if self.state == "FLAGGED_GAP":
             return FlaggedOutcome(
@@ -319,6 +346,25 @@ class NegotiationExport(BaseModel):
     result_facts: ResultFacts | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    wedding_rounds: list[WeddingRound] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+
+
+class WeddingResponseInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    round_number: int = Field(ge=1, le=MAX_WEDDING_ROUNDS)
+    action: Literal["confirm", "revise"]
+    revision: SubmissionInput | None = None
+    acknowledge_costs: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_response(self):
+        if self.action == "confirm" and (self.revision or not self.acknowledge_costs):
+            raise ValueError(
+                "Acknowledge all costs before confirming the exact proposal."
+            )
+        return self
 
 
 class ResultFeedback(BaseModel):
@@ -391,7 +437,10 @@ async def submit_side(
     response: Response,
     request: Request,
 ) -> SideSubmission:
-    submission = body.model_dump(mode="json")
+    submission = body.model_dump(
+        mode="json",
+        exclude={"wedding_preferences"} if body.wedding_preferences is None else None,
+    )
     hits = [
         {"field": field, "filter_name": name}
         for field in ("venue_preference", "flexibility_notes")
@@ -715,7 +764,7 @@ async def list_negotiations(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> NegotiationPage:
     params = {
-        "select": f"id,city,state,host_name,created_at,result_facts,run_retryable,negotiation_members(side),{RUN_FIELDS}",
+        "select": f"id,city,state,host_name,created_at,decision_version,result_facts,run_retryable,negotiation_members(side),{RUN_FIELDS}",
         "order": "created_at.desc,id.desc",
         "limit": str(limit + 1),
     }
@@ -754,7 +803,10 @@ async def list_negotiations(
                         "side": row["negotiation_members"][0]["side"],
                         "result_kind": kind,
                         "execution": execution_status(
-                            row["state"], run, row.get("run_retryable", False)
+                            row["state"],
+                            run,
+                            row.get("run_retryable", False),
+                            row.get("decision_version", 2),
                         ),
                     }
                 )
@@ -793,7 +845,7 @@ async def get_negotiation(
             headers=user_headers(access_token),
             params={
                 "id": f"eq.{negotiation_id}",
-                "select": f"{NEGOTIATION_FIELDS},created_by,host_name,submitted_sides,run_retryable,run_budget_exhausted,negotiation_members(side),side_submissions(*),{RUN_FIELDS}",
+                "select": f"{NEGOTIATION_FIELDS},created_by,host_name,decision_version,submitted_sides,run_retryable,run_budget_exhausted,negotiation_members(side),side_submissions(*),{RUN_FIELDS}",
             },
         )
     except httpx.RequestError as error:
@@ -822,7 +874,10 @@ async def get_negotiation(
                 "side": side,
                 "submissions": row["side_submissions"],
                 "execution": execution_status(
-                    row["state"], run, row.get("run_retryable", False)
+                    row["state"],
+                    run,
+                    row.get("run_retryable", False),
+                    row.get("decision_version", 2),
                 ),
                 "other_submitted": row.get("submitted_sides", 0) > int(own_submitted),
             }
@@ -967,10 +1022,13 @@ async def export_negotiation(
         if view == "summary" and (
             extension != "pdf"
             or not isinstance(terminal, AcceptedOutcome)
-            or not facts
-            or facts.kind != "fit"
-            or facts.pricing != "verified"
-            or not facts.quotes
+            or not (
+                terminal.wedding_plan
+                or facts
+                and facts.kind == "fit"
+                and facts.pricing == "verified"
+                and facts.quotes
+            )
         ):
             raise HTTPException(
                 409, "A verified plan is required to download a summary."
@@ -983,6 +1041,7 @@ async def export_negotiation(
             rounds=snapshot.negotiation_rounds,
             outcome=terminal.outcome if terminal else None,
             result_facts=facts,
+            wedding_rounds=snapshot.wedding_rounds,
         )
         content = (
             await asyncio.to_thread(
@@ -999,6 +1058,7 @@ async def export_negotiation(
                 ),
                 facts,
                 view == "summary",
+                document.wedding_rounds,
             )
             if extension == "pdf"
             else document.model_dump_json(
@@ -1074,7 +1134,43 @@ async def negotiation_snapshot(
         "progress": snapshot.progress(),
         "rounds": snapshot.negotiation_rounds,
         "outcome": snapshot.terminal(),
+        "wedding_rounds": snapshot.wedding_rounds,
     }
+
+
+@router.post("/{negotiation_id}/proposal-response", status_code=204)
+async def respond_to_proposal(
+    negotiation_id: UUID,
+    body: WeddingResponseInput,
+    user: VerifiedUser,
+    client: Client,
+    request: Request,
+) -> Response:
+    revision = body.revision.model_dump(mode="json") if body.revision else None
+    if revision:
+        filters = blocked_filters(revision)
+        for name in filters:
+            trace_filter(
+                name,
+                "input",
+                negotiation_id=str(negotiation_id),
+                field="proposal_revision",
+            )
+        if filters:
+            raise HTTPException(422, "Please rephrase the flagged revision text.")
+    await negotiation_write(
+        client,
+        "respond_to_wedding_round",
+        {
+            "p_negotiation_id": str(negotiation_id),
+            "p_user_id": str(user.id),
+            "p_number": body.round_number,
+            "p_response": {"action": body.action, "revision": revision},
+        },
+    )
+    if wake_worker := getattr(request.app.state, "wake_worker", None):
+        wake_worker()
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/{negotiation_id}/feedback", status_code=204)

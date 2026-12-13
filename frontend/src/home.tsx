@@ -1,25 +1,43 @@
 import { ArrowDown, ArrowRight, LockKeyhole, Plus } from "lucide-react"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
+import type { Session } from "@supabase/supabase-js"
 import { Brand } from "./brand"
-import { Flower, MandapCrown, portraits, WeddingAvatar, WeddingScene, type Portrait } from "./wedding-art"
+import { familyPortrait, Flower, MandapCrown, portraits, WeddingAvatar, WeddingScene, type Portrait } from "./wedding-art"
 import "./home.css"
 
 const steps = [
-  { title: "Open a wedding plan", text: "Choose the wedding city and your side, then send the other family a private invitation." },
+  { title: "Open a wedding plan", text: "Enter a starting city and your side, then send the other family a private invitation." },
   { title: "Set your own priorities", text: "Each family enters its maximum contribution, guest range, preferred venue, and the functions it wants to include." },
-  { title: "See where you agree", text: "Once both sides submit, both can read the details. Samjhauta checks available venue prices and looks for a plan that fits the limits you set." },
+  { title: "Decide together", text: "Compare proposals and review the full estimated budget. Both families confirm the same proposal to settle the plan." },
 ]
 
 const questions = [
   ["Who can see our budget?", "Before both submissions are saved, only your side can view its budget and other details. Once both sides have submitted, both families can see them and editing closes."],
   ["How does the other family join?", "Send them the private invitation link from your workspace. They’ll need to sign in or verify their email before they can use it."],
-  ["What can we plan here?", "Choose one city and plan for the engagement, sangeet, wedding, or reception. Set a guest range, a venue preference, and a contribution limit for your side."],
+  ["What can we plan here?", "Each family can choose its preferred city and venue, plus the guest range, contribution and functions it needs."],
   ["Can I edit my answers?", "Yes. You can update your answers until the second submission is saved."],
-  ["How are venue costs checked?", "Samjhauta uses published venue tariffs where available. If a full quote is missing, both families can compare the terms they submitted."],
-  ["What if the two sides can’t agree?", "Samjhauta looks for a fit within the limits you both set. When it can’t find one, it records which constraints are still unresolved."],
+  ["How are wedding costs checked?", "Every proposal shows venue, taxes, catering, décor, photography, and transport. Published quotes, family entries, and planning estimates are labeled."],
+  ["What if the two sides can’t agree?", "Either family can ask the mediator for another proposal. Samjhauta saves the differences after four rounds if you haven't agreed."],
 ]
 
 export default function Home() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined)
+  useEffect(() => {
+    let cancelled = false
+    let unsubscribe: (() => void) | undefined
+    void import("./api").then(({ authClient }) => {
+      if (cancelled) return
+      if (!authClient) return setSession(null)
+      const { data: { subscription } } = authClient.auth.onAuthStateChange((_, current) => setSession(current))
+      unsubscribe = () => subscription.unsubscribe()
+    }).catch(() => { if (!cancelled) setSession(null) })
+    return () => { cancelled = true; unsubscribe?.() }
+  }, [])
+  const metadata = session?.user.user_metadata
+  const customPortrait = metadata?.samjhauta_portrait
+  const portrait = typeof customPortrait === "string" && Object.hasOwn(portraits, customPortrait)
+    ? customPortrait as Portrait
+    : familyPortrait[metadata?.samjhauta_side === "dulha" ? "dulha" : "dulhan"]
   useEffect(() => {
     if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return
     const observer = new IntersectionObserver(entries => {
@@ -45,7 +63,8 @@ export default function Home() {
         <nav aria-label="Main navigation">
           <a className="home-nav-extra" href="#how">How it works</a>
           <a className="home-nav-extra" href="#questions">Questions</a>
-          <a className="nav-signin" href="/signin">Sign in <ArrowRight size={16} aria-hidden="true" /></a>
+          {session ? <a className="home-profile" href="/profile" aria-label="Your profile"><WeddingAvatar portrait={portrait} size={44} /></a>
+            : session === null && <a className="nav-signin" href="/signin">Sign in <ArrowRight size={16} aria-hidden="true" /></a>}
         </nav>
       </div>
     </header>
@@ -56,7 +75,7 @@ export default function Home() {
           <h1 id="home-title">Two families.<br /><span>One wedding.</span></h1>
           <p className="hero-description">Decide what matters to your family, hear the other side, and find a wedding plan you can both say yes to.</p>
           <div className="hero-actions">
-            <a className="home-cta" href="/signup">Start a wedding plan <ArrowRight size={19} aria-hidden="true" /></a>
+            <a className="home-cta" href={session ? "/app" : "/signup"}>{session ? "Open your plans" : "Start a wedding plan"} <ArrowRight size={19} aria-hidden="true" /></a>
             <a className="hero-link" href="#how">How it works <ArrowDown size={16} aria-hidden="true" /></a>
           </div>
           <div className="hero-privacy-row">
@@ -111,9 +130,9 @@ export default function Home() {
 
       <section className="home-end" aria-label="Get started">
         <h2>Ready to plan together?</h2>
-        <a className="home-cta" href="/signup">Start a wedding plan <ArrowRight size={19} aria-hidden="true" /></a>
+        <a className="home-cta" href={session ? "/app" : "/signup"}>{session ? "Go to your workspace" : "Start a wedding plan"} <ArrowRight size={19} aria-hidden="true" /></a>
       </section>
-      <footer className="home-footer"><Brand /><a href="/signin">Sign in</a></footer>
+      <footer className="home-footer"><Brand />{session ? <a href="/app">Your plans</a> : session === null && <a href="/signin">Sign in</a>}</footer>
     </main>
   </div>
 }

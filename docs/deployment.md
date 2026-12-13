@@ -34,6 +34,8 @@ GitHub Actions records lint, database policy checks, full Python tests, negotiat
 
 ## Production upgrade operations
 
+For collaborative rounds, apply the version 3 Supabase migration in coordination with the backend rollout. Verify the new snapshot and response routes before opening the new flow to families. Existing version 1 and 2 attempts retain their execution versions. Run two independent browser sessions with different cities, venues, budgets, guest ranges and required functions. Confirm one revision, discard the prior confirmation after a counterproposal, and confirm the final full budget from both sessions.
+
 Apply the additive Supabase migration before deploying the API and frontend. Jobs wait for the Free web service to wake. Leave automatic keep-alive checks off. Render documents roughly one minute to wake and a shared allowance of 750 Free instance hours per workspace per month. Check `/health` manually for liveness. [Render Free limits](https://render.com/docs/free)
 
 - Set a unique `SAMJHAUTA_OPERATOR_TOKEN` of at least 32 random characters in Render. Send it as an Authorization Bearer header to `GET /internal/status`. The route returns queue depth, the last claim, retry count and up to ten redacted error events. Keep the token in the operator’s secret manager.

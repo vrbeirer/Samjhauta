@@ -90,6 +90,14 @@ async def test_negotiation_outcome(monkeypatch, second, priced, kind, reason):
                 .json()
             )
             negotiation_id = created["negotiation"]["id"]
+            # The earlier deterministic outcomes remain part of the compatibility gate.
+            (
+                await db.patch(
+                    "/rest/v1/negotiations",
+                    params={"id": f"eq.{negotiation_id}"},
+                    json={"decision_version": 2},
+                )
+            ).raise_for_status()
             url = f"/api/v1/negotiations/{negotiation_id}"
             row = {"negotiation_id": f"eq.{negotiation_id}"}
             joined = (
