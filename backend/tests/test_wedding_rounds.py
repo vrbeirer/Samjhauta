@@ -119,3 +119,90 @@ def test_hall_can_fit_while_full_budget_fails():
     )
     assert result.proposal.remaining_paise < 0
     assert not result.proposal.can_confirm
+
+
+def test_pdf_lists_only_played_rounds_then_the_decision(monkeypatch):
+    from reportlab.platypus import Paragraph
+    from backend.negotiation_pdf import wedding_pdf
+
+    rendered = []
+    draw = Paragraph.draw
+
+    def capture(piece):
+        rendered.append(piece.getPlainText())
+        return draw(piece)
+
+    monkeypatch.setattr(Paragraph, "draw", capture)
+    bride = family(
+        "dulhan",
+        "Bengaluru",
+        "Lantern Gardens",
+        "wedding",
+        80,
+        150,
+        40_000_000,
+        venue_per_event_paise=6_000_000,
+    )
+    groom = family(
+        "dulha",
+        "Mumbai",
+        "Harbour Hall",
+        "reception",
+        110,
+        200,
+        70_000_000,
+        venue_per_event_paise=4_500_000,
+    )
+    names = {"dulha": "Arjun Rao", "dulhan": "Meera Shah"}
+    history = []
+    for count in range(1, 5):
+        proposal = build_round(
+            "Mumbai", positions_for_round([bride, groom], history), {}, history
+        )
+        proposal.responses = {side: RoundResponse(action="confirm") for side in names}
+        history.append(proposal)
+        for side, host in (("dulha", names["dulhan"]), ("dulhan", None)):
+            rendered.clear()
+            data = wedding_pdf(
+                "Mumbai",
+                "ACCEPTED",
+                side,
+                groom if host else bride,
+                [],
+                None,
+                host,
+                names,
+                summary_only=not host,
+                wedding_rounds=history[::-1],
+            )
+            assert data.startswith(b"%PDF-")
+            assert ("INVITATION FROM DULHAN" in rendered) == bool(host)
+            assert side.title() in rendered and names[side] in rendered
+            labels = [
+                text.split()[:2] for text in rendered if text.startswith("Round ")
+            ]
+            assert labels == [["Round", str(i)] for i in range(1, count + 1)] + [
+                ["Round", str(count)]
+            ]
+            assert rendered[-1] == "Both families accepted"
+        proposal.responses["dulhan"] = RoundResponse(action="revise")
+
+    for state, label in (
+        ("FLAGGED_GAP", "No agreement"),
+        ("NEGOTIATING", "Awaiting agreement"),
+    ):
+        rendered.clear()
+        if state == "NEGOTIATING":
+            history[-1].responses.clear()
+        wedding_pdf(
+            "Mumbai",
+            state,
+            "dulhan",
+            bride,
+            [],
+            None,
+            member_names=names,
+            wedding_rounds=history,
+        )
+        assert rendered[-1] == label
+        assert "Both families accepted" not in rendered

@@ -19,7 +19,8 @@ export function AccountMenu({ session, onSignOut, children }: {
   onSignOut: () => Promise<void>
   children?: ReactNode
 }) {
-  const { name, portrait } = readProfile(session)
+  const { name, portrait, side } = readProfile(session)
+  const avatar = portrait || side
   const label = name.trim() || session.user.email?.split("@")[0] || "My account"
   const initials = label.split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase()
   const [open, setOpen] = useState(false)
@@ -47,7 +48,7 @@ export function AccountMenu({ session, onSignOut, children }: {
   }}>
     <button type="button" ref={trigger} aria-expanded={open} aria-controls="account-options" aria-label={"Account for " + label}
       onClick={() => setOpen(!open)} className="account-trigger">
-      {portrait ? <WeddingAvatar portrait={portrait} size={38} /> : <span className="account-initials">{initials}</span>}
+      {avatar ? <WeddingAvatar portrait={avatar} size={38} /> : <span className="account-initials">{initials}</span>}
       <span className="account-first">{label.split(" ")[0]}</span><ChevronDown size={16} />
     </button>
     <div id="account-options" className="account-options" hidden={!open}>

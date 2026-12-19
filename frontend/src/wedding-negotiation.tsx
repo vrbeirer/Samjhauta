@@ -3,7 +3,7 @@ import { ApiError, api, message, otherSide, participantName, rupees, type LiveSt
 import { PlanCelebration, ResultActions } from "./result-actions"
 import { SubmissionForm } from "./submission"
 import { Button, ErrorMessage } from "./ui"
-import { WeddingStatus } from "./wedding-art"
+import { familyPortrait, WeddingAvatar, WeddingStatus } from "./wedding-art"
 
 type Cost = {
   category: "venue" | "tax" | "catering" | "decor" | "photography" | "transport"
@@ -160,7 +160,7 @@ function DecisionSummary({ negotiation, round, previous }: {
       const share = plan.contributions_paise[side]
       const margin = plan.assessments[side].cap_paise - share
       return <div key={side}>
-        <strong>{participantName(negotiation, side)}{side === negotiation.side && " (you)"}</strong>
+        <strong className="decision-name"><WeddingAvatar portrait={familyPortrait[side]} size={32} />{participantName(negotiation, side)}{side === negotiation.side && " (you)"}</strong>
         <span>{rupees(share, true)} share</span>
         <small>{margin === 0 ? "At limit" : rupees(Math.abs(margin), true) + (margin > 0 ? " below limit" : " over limit")}</small>
         <b data-choice={answer?.action}>{answer ? responseNames[answer.action] : side === negotiation.side ? "Your turn" : "Awaiting response"}</b>
@@ -169,12 +169,13 @@ function DecisionSummary({ negotiation, round, previous }: {
   </div>
 }
 
-export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable, refreshVersion }: {
+export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable, refreshVersion, onProgress }: {
   negotiation: Negotiation
   token: string
   navigate: (path: string) => void
   onUnavailable: () => void
   refreshVersion: number
+  onProgress: (state: LiveState["state"]) => void
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [loadError, setLoadError] = useState("")
@@ -239,6 +240,9 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
   const rounds = snapshot?.wedding_rounds ?? []
   const latest = rounds.at(-1)
   const state = snapshot?.progress.state
+  useEffect(() => {
+    if (state) onProgress(state)
+  }, [state, onProgress])
   const settled = state === "ACCEPTED"
   const exhausted = state === "FLAGGED_GAP"
   const done = settled || exhausted
@@ -324,44 +328,52 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
         {settled && <p className="agreed" role="status">✓ {participantName(negotiation, "dulha")} and {participantName(negotiation, "dulhan")} both accepted round {latest.number}.</p>}
         {ownResponse && !otherResponse && !done && <p className="notice" role="status">Your response is saved. Waiting for {participantName(negotiation, otherSide[side])}. This page updates automatically.</p>}
         {done && <ResultActions id={id} token={token} fit={settled} navigate={navigate} />}
-        {latest.number > 1 && <ul className="constraint-list">{latest.changes.map(change => <li key={change}>{change}</li>)}</ul>}
+
       </header>
       {latest.proposal.blockers.length > 0 && <div className="notice stack">
         <strong>This proposal needs changes</strong>
         <ul className="constraint-list">{latest.proposal.blockers.map(reason => <li key={reason}>{reason}</li>)}</ul>
       </div>}
-      {editable && <div className="decision-bar">
-        <a className="transcript-jump" href="#proposal-budget">Review costs</a>
-        <a className="transcript-jump" href="#proposal-response">Go to your response</a>
-      </div>}
-
+      <div className="proposal-details">
+        <details className="round-costs">
+          <summary>Review costs · {rupees(latest.proposal.total_paise, true)}</summary>
+          <Budget proposal={latest.proposal} negotiation={negotiation} />
+        </details>
+        <details className="round-costs">
+          <summary>{latest.number > 1 ? "What changed and how your preferences compare" : "Compare family preferences"}</summary>
+          {latest.number > 1 && <ul className="constraint-list">{latest.changes.map(change => <li key={change}>{change}</li>)}</ul>}
+          <AssessmentCards round={latest} negotiation={negotiation} />
+        </details>
+      </div>
       {editable && <section id="proposal-response" className="stack response-panel" tabIndex={-1} aria-label="Respond to proposal">
-        <h3>Your response to round {latest.number}</h3>
+        <h3>Your decision</h3>
         {actionError && <ErrorMessage error={actionError} />}
-        <p className="caption">{latest.number < 4 ? "Both families must accept this same round. A change request starts a new round after both respond." : "This is the final round. If either family requests changes, this attempt closes without agreement."}</p>
+        <p className="caption">{latest.number < 4 ? "Both families must accept the same proposal." : "This is the final round. If either family requests changes, this attempt closes without agreement."}</p>
         {latest.proposal.can_confirm && <label className="check">
           <input type="checkbox" checked={acknowledgedRound === latest.number} onChange={event => setAcknowledgedRound(event.target.checked ? latest.number : undefined)} />
-          I reviewed the full budget, including estimates and my family’s share.
+          I reviewed the full budget and my family’s share.
         </label>}
         <div className="result-actions">
           {latest.proposal.can_confirm && <Button type="button" disabled={pending || acknowledgedRound !== latest.number} onClick={() => void respond("confirm")}>Accept this proposal</Button>}
-          <Button type="button" disabled={pending} variant="outline" onClick={() => void respond("revise")}>{latest.number === 4 ? "Request changes and close this attempt" : "Request another option"}</Button>
+          {latest.number === 4 && <Button type="button" disabled={pending} variant="outline" onClick={() => void respond("revise")}>Close without agreement</Button>}
         </div>
         {latest.number < 4 && <details className="round-costs">
-          <summary>Suggest changes to my terms or costs</summary>
+          <summary>Suggest changes</summary>
+          <p className="caption">After both respond, you’ll review a new proposal. Keep your terms or edit them below.</p>
+          <Button type="button" disabled={pending} variant="outline" onClick={() => void respond("revise")}>Get another option with the same terms</Button>
+          <details className="round-costs">
+            <summary>Edit my terms or costs</summary>
           <fieldset disabled={pending}>
             <SubmissionForm negotiation={negotiation} token={token} revision={revision} onRevision={input => respond("revise", input)} />
           </fieldset>
+          </details>
         </details>}
       </section>}
-      <div id="proposal-budget" tabIndex={-1}>
-        <Budget proposal={latest.proposal} negotiation={negotiation} />
-      </div>
-      <AssessmentCards round={latest} negotiation={negotiation} />
+
       {exhausted && <Button type="button" disabled={pending} onClick={() => void move("attempts")}>Start a new attempt</Button>}
     </article>}
-    {(rounds.length > 1 || waitingForCounter) && <section className="card stack" aria-label="Earlier proposals">
-      <h2>Earlier proposals</h2>
+    {(rounds.length > 1 || waitingForCounter) && <section className="stack" aria-label="Earlier proposals">
+      <h3>Earlier proposals</h3>
       {rounds.slice(0, waitingForCounter ? rounds.length : -1).reverse().map(round => <details className="round-costs" key={round.number}>
         <summary>Round {round.number} · {round.proposal.city} · {rupees(round.proposal.total_paise, true)}</summary>
         <Budget proposal={round.proposal} negotiation={negotiation} />

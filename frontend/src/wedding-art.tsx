@@ -2,13 +2,15 @@ import type { Side } from "./api"
 import "./wedding-art.css"
 
 export const portraits = {
+  dulha: "Dulha · Groom",
+  dulhan: "Dulhan · Bride",
   "bride-mother": "Mother of the bride",
   "groom-father": "Father of the groom",
   dadi: "Family elder Dadi",
   sibling: "Sibling planner",
 } as const
 export type Portrait = keyof typeof portraits
-export const familyPortrait: Record<Side, Portrait> = { dulhan: "bride-mother", dulha: "groom-father" }
+export const familyPortrait: Record<Side, Portrait> = { dulhan: "dulhan", dulha: "dulha" }
 
 export function Flower({ className }: { className?: string }) {
   return <svg className={className} viewBox="0 0 48 48" fill="none" aria-hidden="true">
@@ -22,7 +24,10 @@ export function WeddingAvatar({ portrait, size = 100, alt = "" }: {
   size?: number
   alt?: string
 }) {
-  return <img className="wedding-avatar" src={`/mandap-art/${portrait}.jpg`}
+  const src = portrait === "dulha" || portrait === "dulhan"
+    ? `/${portrait}-portrait.webp`
+    : `/mandap-art/${portrait}.jpg`
+  return <img className="wedding-avatar" src={src}
     width={size} height={size} alt={alt} decoding="async" />
 }
 

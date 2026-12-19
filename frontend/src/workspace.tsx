@@ -315,7 +315,7 @@ function NegotiationDataActions({ negotiation, token, onDeleted, onUnavailable }
       <h3 id="confirm-data-action-title">{action === "export" ? "Download your wedding negotiation" : "Delete this negotiation for both families"}</h3>
       <p><strong>{negotiation.city}</strong> · <span className="muted">{stateName[negotiation.state]}</span></p>
       <p className="muted">{action === "export"
-        ? "Your PDF includes your submission, plus any shared rounds and outcome available for this negotiation."
+        ? "Includes your name, original preferences and notes, shared rounds and the latest decision."
         : "Both families will lose access immediately. The invite will stop working and the data will be permanently removed after 30 days."}</p>
       <ErrorMessage error={error} />
       <div className="button-row">
@@ -333,6 +333,9 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
   id: string; sharedRoute: boolean; token: string; userId: string; navigate: (path: string, replace?: boolean) => void
 }) {
   const [negotiation, setNegotiation] = useState<Negotiation | null>(null)
+  const syncProgress = useCallback((state: Negotiation["state"]) => {
+    setNegotiation(current => current && current.state !== state ? { ...current, state } : current)
+  }, [])
   const [draft, setDraft] = useState<Submission>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -436,13 +439,16 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
         </div> :
         <div className="shared-workspace">
           {negotiation.decision_version === 3
-            ? <WeddingNegotiation key={id} negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} refreshVersion={inviteVersion} />
+            ? <WeddingNegotiation onProgress={syncProgress} key={id} negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} refreshVersion={inviteVersion} />
             : <Transcript negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} />}
           {negotiation.decision_version === 3
             ? <details className="card round-costs original-submissions"><summary>Original family submissions</summary><FamilySubmissions negotiation={negotiation} /></details>
             : <FamilySubmissions negotiation={negotiation} />}
         </div>}
-      <NegotiationDataActions negotiation={negotiation} token={token} onDeleted={() => navigate("/app", true)} onUnavailable={load} />
+      <details className="round-costs plan-controls">
+        <summary>Export PDF or manage plan</summary>
+        <NegotiationDataActions negotiation={negotiation} token={token} onDeleted={() => navigate("/app", true)} onUnavailable={load} />
+      </details>
     </>}
   </>
 }

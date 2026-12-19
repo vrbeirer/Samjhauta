@@ -107,7 +107,7 @@ Both actions require a verified member and a JSON body with `action`, `negotiati
 
 | Request | Successful result |
 | --- | --- |
-| `POST /api/v1/negotiations/{id}/export` | A private, noncacheable wedding PDF attachment with `Accept: application/pdf`. The file contains the caller's own submission, visible rounds, and the terminal outcome when available. Round reactions contain decisions and reasons. Existing API clients receive JSON by default. |
+| `POST /api/v1/negotiations/{id}/export` | A private, noncacheable wedding PDF attachment with `Accept: application/pdf`. The full PDF includes the caller’s submission and notes. Collaborative PDFs show the downloader’s side and name, the inviter’s side and name for invitees, completed proposals in chronological order, each response and the latest decision. The accepted-plan summary omits the submission and notes. Existing API clients receive JSON by default. |
 | `POST /api/v1/negotiations/{id}/delete` | HTTP 204. Access ends for both sides, unused invites are revoked, and the worker lease is cleared in one transaction. |
 
 Both endpoints return HTTP 404 for unavailable negotiations. Export uses the caller's row-level access and checks live membership again under the negotiation lock before sending the file. Successful actions record the actor's side, authorization, confirmation, and result without copying negotiation content into the audit log. Supabase Cron purges negotiations and their dependent records after 30 days. Linked attempts are independent negotiations.

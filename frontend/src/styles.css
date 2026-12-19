@@ -286,7 +286,7 @@ textarea.control { resize: vertical; }
 .wedding-proposal .family-assessment { gap: .5rem; }
 .family-assessment h4 { font-weight: 600; }
 .original-submissions { margin-block-start: 1rem; }
-#proposal-response, #proposal-budget { scroll-margin-block-start: 100px; }
+
 
 /* Common workspace and account surfaces */
 .site-header { background: var(--card); border-bottom: 1px solid var(--border); }
@@ -329,9 +329,6 @@ textarea.control { resize: vertical; }
 .decision-pair b { font-size: .8rem; border-radius: 6px; background: var(--gold-soft); color: var(--gold-ink); padding: 4px 8px; margin-top: auto; }
 .decision-pair b[data-choice="confirm"], .agreed { background: var(--primary); color: var(--primary-foreground); }
 .agreed { padding: 14px 18px; border-radius: 10px; }
-.decision-bar { position: sticky; top: 8px; z-index: 2; padding: 10px 14px; background: var(--primary); color: var(--primary-foreground); border-radius: 12px; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: .9rem; }
-.decision-bar a { color: inherit; text-decoration: underline; text-underline-offset: 4px; }
-.decision-bar a:focus-visible { outline-color: currentColor; }
 .response-panel input, .response-panel button, .response-panel summary { scroll-margin-block: 96px; }
 .response-panel { background: var(--surface); padding: clamp(12px,2vw,24px); border-radius: 14px; scroll-margin-top: 110px; }
 .response-panel h3 { font: 600 1.65rem var(--display); }
@@ -352,8 +349,6 @@ textarea.control { resize: vertical; }
   .auth-layout { display: block; margin-top: 0; }
   .auth-layout .auth-sidebar { display: none; }
   .workspace-grid > aside:has(input) { order: -1; }
-  .decision-bar { font-size: .78rem; padding: 4px 10px; gap: 0; }
-  .decision-bar .transcript-jump { font-size: inherit; }
   .response-panel .button { width: 100%; }
   .round-track { font-size: .7rem; }
   .response-panel .submission-form { padding: 10px; }
@@ -362,7 +357,6 @@ textarea.control { resize: vertical; }
 @media (max-width: 23rem) {
   .decision-pair { grid-template-columns: 1fr; }
   .round-track { font-size: .64rem; }
-  .decision-bar { font-size: .7rem; padding-inline: 6px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes round-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -379,3 +373,27 @@ textarea.control { resize: vertical; }
 .dashboard-next p { font-size: .88rem; }
 .dashboard-next strong { display: flex; align-items: center; gap: 14px; border-radius: 30px; padding: 12px 18px; color: #174336; background: #fffaf0; font-size: .9rem; }
 .dashboard-next:hover strong { background: #ffdfa4; }
+
+.decision-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.decision-name img { flex: none; }
+.proposal-details > details, .plan-controls { border-top: 1px solid var(--border); }
+.proposal-details > details:last-child { border-bottom: 1px solid var(--border); }
+.proposal-details > details[open] { padding-bottom: 20px; }
+.proposal-details summary, .plan-controls > summary { padding-block: 12px; }
+.plan-controls { margin-top: 24px; }
+.plan-controls .negotiation-data { margin-top: 0; }
+.wedding-proposal .response-panel { background: transparent; padding: 0; gap: 12px; }
+.wedding-proposal .response-panel > details[open] > button { margin-block: 12px; }
+.wedding-proposal .response-panel > details:not([open]) > summary { width: fit-content; }
+.wedding-proposal .response-panel .result-actions:empty { display: none; }
+.wedding-proposal .response-panel h3 { font-size: 1.45rem; }
+.wedding-proposal .round-costs summary { font-size: .92rem; }
+.wedding-proposal .round-costs summary:focus-visible { outline-offset: 2px; }
+.wedding-proposal .decision-pair > div { min-width: 0; }
+@media (max-width: 40rem) {
+  .wedding-proposal { gap: 16px; }
+  .decision-name { font-size: .88rem; }
+  .decision-pair .decision-name { flex-direction: column; align-items: start; }
+  .decision-pair b { font-size: .75rem; }
+  .round-stage:empty { margin-bottom: -16px; }
+}

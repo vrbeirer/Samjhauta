@@ -33,7 +33,6 @@ function Example() {
       <p className="kicker">Try a sample plan</p>
       <h2 id="sample-title">What if we invite <em>fewer guests?</em></h2>
       <p>Meera and Arjun want a Mumbai wedding and reception for ₹5,50,000. Their first proposal goes over budget.</p>
-      <p>Move the slider to see how the guest list changes each family’s share.</p>
       <label htmlFor="guests">Guest count <strong>{guests}</strong></label>
       <input id="guests" type="range" min="80" max="200" step="5" value={guests}
         onChange={event => { setGuests(event.target.valueAsNumber); setRevised(false) }} />

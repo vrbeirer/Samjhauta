@@ -75,9 +75,11 @@ export function ResultActions({ id, token, fit, navigate }: {
       <Button type="button" onClick={() => void download()} disabled={downloading}>
         <Download size={16} aria-hidden="true" /> {downloading ? "Preparing PDF…" : "Download plan summary"}
       </Button>
-      <p className="caption">Includes the plan and its estimates. Family names, budget caps and private notes stay out of the file.</p>
+      <p className="caption">Includes both names, the rounds and the final estimate. Your private notes are excluded.</p>
     </div>}
-    <div className="stack">
+    <details className="round-costs">
+      <summary>Feedback and sharing</summary>
+      <div className="stack">
       {feedbackDone ? <p role="status">Thanks for your feedback.</p> : <div className="stack">
         <label>One line of feedback <span className="muted">(optional)</span>
           <input className="control" value={comment} onChange={event => setComment(event.target.value)} maxLength={240} disabled={saving} />
@@ -94,6 +96,7 @@ export function ResultActions({ id, token, fit, navigate }: {
       </div>
       {notice && <p role="status">{notice}</p>}
     </div>
+    </details>
     <ErrorMessage error={error} />
   </div>
 }
