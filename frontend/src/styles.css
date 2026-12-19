@@ -15,6 +15,7 @@ svg { flex: none; }
 
 .skip-link { position: fixed; top: 8px; left: 8px; z-index: 2; transform: translateY(-150%); background: var(--card); padding: 8px 12px; }
 .skip-link:focus { transform: none; }
+.skip-link:not(:focus) { clip-path: inset(50%); }
 .site-inner { width: min(100% - 4rem, 68rem); min-height: 80px; padding-block: 12px; margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .site-header .wordmark { color: var(--primary); }
 .header-actions, .button-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -285,4 +286,87 @@ textarea.control { resize: vertical; }
 .wedding-proposal .family-assessment { gap: .5rem; }
 .family-assessment h4 { font-weight: 600; }
 .original-submissions { margin-block-start: 1rem; }
-#proposal-response { scroll-margin-block-start: 1.5rem; }
+#proposal-response, #proposal-budget { scroll-margin-block-start: 100px; }
+
+/* Common workspace and account surfaces */
+.site-header { background: var(--card); border-bottom: 1px solid var(--border); }
+.site-inner { min-height: 72px; }
+.page { padding: clamp(22px,4vw,48px) 0; overflow-wrap: anywhere; }
+.page-heading h1 { font-size: clamp(2.1rem, 4vw, 3.25rem); }
+.page-heading .eyebrow { color: var(--gold-ink); }
+.card, .auth-layout { border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 10px 32px -24px #122d2540; }
+.card .card { box-shadow: none; }
+.auth-layout { margin-top: 1rem; }
+.auth-panel .auth-mobile-motif { display: none; }
+.button { padding-inline: 18px; border-radius: 10px; }
+.button-outline { border-color: var(--border); }
+.dashboard-intro { background: var(--surface); box-shadow: none; }
+.dashboard-intro ol { display: grid; gap: 12px; list-style: decimal; }
+.dashboard-intro li::marker { color: var(--gold-ink); font-weight: 600; }
+.plans-list a { padding: 18px 8px; border-radius: 10px; }
+.plans-list a:hover { background: var(--surface); }
+.plans-list strong { font: 600 1.5rem/1.3 var(--display); color: var(--primary); }
+.submission-form { counter-reset: sections; }
+.submission-form .form-section h3::before { counter-increment: sections; content: counter(sections, decimal-leading-zero); color: var(--gold-ink); font: 500 .8rem var(--body); }
+.submission-form .form-section h3 { font: 600 1.4rem var(--display); color: var(--primary); }
+.submission-form .form-section h3 svg { display: none; }
+.shared-workspace, .shared-workspace > section, .wedding-proposal, .round-intro, .decision-summary { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.shared-workspace { display: grid; gap: 24px; }
+.round-stage { scroll-margin-top: 16px; outline: none; }
+.round-track { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; font-size: .8rem; color: var(--muted); }
+.round-track li { border-top: 3px solid var(--border); padding-top: 8px; }
+.round-track .past { border-color: var(--vine); }
+.round-track [aria-current] { border-color: var(--accent); color: var(--gold-ink); font-weight: 600; }
+.round-intro, .wedding-proposal { padding: clamp(14px,3.5vw,36px); gap: 24px; }
+.round-intro h2, .wedding-proposal h2 { font-size: clamp(1.8rem,3vw,2.4rem); color: var(--primary); }
+.round-intro button { justify-self: start; color: var(--primary); min-height: 44px; font-weight: 600; }
+.decision-summary { background: var(--surface); padding: clamp(14px,2vw,24px); border-radius: 14px; align-items: center; }
+.round-total { font: 500 clamp(1.7rem,3vw,2.4rem)/1.5 var(--body); color: var(--primary); }
+.decision-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; font-size: .875rem; }
+.decision-pair > div { display: flex; flex-direction: column; gap: 5px; align-items: start; }
+.decision-pair strong { font-size: 1rem; }
+.decision-pair small { color: var(--muted); font-size: .8rem; margin-bottom: 6px; }
+.decision-pair b { font-size: .8rem; border-radius: 6px; background: var(--gold-soft); color: var(--gold-ink); padding: 4px 8px; margin-top: auto; }
+.decision-pair b[data-choice="confirm"], .agreed { background: var(--primary); color: var(--primary-foreground); }
+.agreed { padding: 14px 18px; border-radius: 10px; }
+.decision-bar { position: sticky; top: 8px; z-index: 2; padding: 10px 14px; background: var(--primary); color: var(--primary-foreground); border-radius: 12px; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: .9rem; }
+.decision-bar a { color: inherit; text-decoration: underline; text-underline-offset: 4px; }
+.decision-bar a:focus-visible { outline-color: currentColor; }
+.response-panel input, .response-panel button, .response-panel summary { scroll-margin-block: 96px; }
+.response-panel { background: var(--surface); padding: clamp(12px,2vw,24px); border-radius: 14px; scroll-margin-top: 110px; }
+.response-panel h3 { font: 600 1.65rem var(--display); }
+.response-panel .result-actions { gap: 12px; }
+.response-panel summary { text-decoration: underline; text-underline-offset: 4px; }
+.cost-meter { grid-column: 1 / -1; height: 4px; background: var(--surface-strong); margin: 6px 0; }
+.cost-meter i { display: block; height: 100%; background: var(--primary); }
+.budget-lines li { font-variant-numeric: tabular-nums; }
+.wedding-budget .summary-grid { margin-top: 0; }
+@media (min-width: 54rem) {
+  .decision-summary { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
+  .dashboard-intro ol { grid-template-columns: repeat(3,1fr); gap: 36px; }
+  .dashboard-intro { position: relative; }
+  .dashboard-intro button { position: absolute; top: 12px; right: 16px; background: transparent; border: 0; }
+  .workspace-grid > aside { position: sticky; top: 16px; }
+}
+@media (max-width: 48rem) {
+  .auth-layout { display: block; margin-top: 0; }
+  .auth-layout .auth-sidebar { display: none; }
+  .workspace-grid > aside:has(input) { order: -1; }
+  .decision-bar { font-size: .78rem; padding: 4px 10px; gap: 0; }
+  .decision-bar .transcript-jump { font-size: inherit; }
+  .response-panel .button { width: 100%; }
+  .round-track { font-size: .7rem; }
+  .response-panel .submission-form { padding: 10px; }
+  .wedding-proposal .fields { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 23rem) {
+  .decision-pair { grid-template-columns: 1fr; }
+  .round-track { font-size: .64rem; }
+  .decision-bar { font-size: .7rem; padding-inline: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes round-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .round-intro .decision-pair, .round-intro p, .wedding-proposal > header { animation: round-enter .48s var(--ease) both; }
+  .round-intro p:first-of-type { animation-delay: .65s; }
+  .round-intro p:last-of-type { animation-delay: 1.25s; }
+}

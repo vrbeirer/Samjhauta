@@ -1,6 +1,6 @@
 import { Download, Share2, ThumbsDown, ThumbsUp } from "lucide-react"
 import { useState } from "react"
-import { api, apiResponse, message } from "./api"
+import { api, apiResponse, pdfFilename, message } from "./api"
 import { Button, ErrorMessage } from "./ui"
 
 export function ResultActions({ id, token, fit, navigate }: {
@@ -43,7 +43,7 @@ export function ResultActions({ id, token, fit, navigate }: {
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement("a")
       link.href = url
-      link.download = "samjhauta-plan.pdf"
+      link.download = pdfFilename(response)
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (error) {

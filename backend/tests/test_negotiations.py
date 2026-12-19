@@ -136,7 +136,20 @@ async def test_data_action_requires_the_exact_confirmation(api_client, action):
 
 
 @pytest.mark.parametrize("audit_status", [200, 404])
-async def test_pdf_export_rechecks_membership_before_download(api_client, audit_status):
+@pytest.mark.parametrize("host", [True, False])
+async def test_pdf_export_rechecks_membership_before_download(
+    api_client, audit_status, host, monkeypatch
+):
+    from backend import negotiations
+
+    original = negotiations.wedding_pdf
+
+    def render(*args):
+        assert args[6] == (None if host else "Rohan Shah")
+        assert args[7][args[2]] == "Asha Rao"
+        return original(*args)
+
+    monkeypatch.setattr(negotiations, "wedding_pdf", render)
     calls = []
 
     def handler(request):
@@ -156,6 +169,8 @@ async def test_pdf_export_rechecks_membership_before_download(api_client, audit_
                 200,
                 json=[
                     {
+                        "created_by": USER_ID if host else str(uuid4()),
+                        "host_name": "Asha Rao" if host else "Rohan Shah",
                         "city": "New Delhi",
                         "state": "CREATED",
                         "outcome": None,
@@ -175,7 +190,10 @@ async def test_pdf_export_rechecks_membership_before_download(api_client, audit_
             )
         if request.url.path == "/rest/v1/rpc/negotiation_member_names":
             assert request.headers["apikey"] == "test-server"
-            return httpx.Response(200, json={NEGOTIATION_ID: {"dulhan": "Asha Rao"}})
+            return httpx.Response(
+                200,
+                json={NEGOTIATION_ID: {"dulhan": "Asha Rao", "dulha": "Rohan Shah"}},
+            )
         assert request.url.path == "/rest/v1/rpc/confirm_negotiation_data_action"
         assert request.headers["apikey"] == "test-server"
         assert json.loads(request.content) == {
@@ -204,7 +222,9 @@ async def test_pdf_export_rechecks_membership_before_download(api_client, audit_
     assert result.status_code == audit_status
     if audit_status == 200:
         assert result.headers["content-type"] == "application/pdf"
-        assert result.headers["content-disposition"].endswith('.pdf"')
+        assert result.headers["content-disposition"].endswith(
+            'samjhauta_between_Rohan_Shah_and_Asha_Rao.pdf"'
+        )
         assert result.content.startswith(b"%PDF-")
     else:
         assert (

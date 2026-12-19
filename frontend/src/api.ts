@@ -149,3 +149,9 @@ export function rupees(paise: number | bigint, display = false) {
   const amount = display ? `₹${whole.toLocaleString("en-IN")}` : String(whole)
   return fraction ? `${amount}.${String(fraction).padStart(2, "0")}` : amount
 }
+
+export function pdfFilename(response: Response) {
+  const header = response.headers.get("Content-Disposition") ?? ""
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header)
+  return encoded ? decodeURIComponent(encoded[1]) : /filename="([^"]+)"/i.exec(header)?.[1] ?? "samjhauta.pdf"
+}

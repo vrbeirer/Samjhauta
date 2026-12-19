@@ -62,7 +62,10 @@ test("the public homepage works at mobile width with reduced motion", async ({ p
   const steps = page.getByRole("region", { name: "How it works" })
   await expect(steps.getByRole("listitem")).toHaveCount(3)
   await expect(steps.getByText(/Each family enters its maximum contribution/)).toBeVisible()
-  await expect(page.getByRole("img", { name: "Sibling planner" })).toHaveAttribute("src", "/mandap-art/sibling.jpg")
+  await page.getByRole("button", { name: /See the revised plan/ }).click()
+  await expect(page.getByText(/Both accepted/)).toBeVisible()
+  await page.getByRole("button", { name: /Compare with round 1/ }).click()
+  await expect(page.getByText(/Siddhi requested/)).toBeVisible()
   await page.getByText("Who can see our budget?", { exact: true }).click()
   await expect(page.getByText(/Before both submissions are saved, only your side/)).toBeVisible()
   await page.getByRole("link", { name: "Start a wedding plan" }).first().click()
@@ -260,7 +263,7 @@ test("two verified families submit privately, watch a live negotiation, and star
   try {
     await owner.goto("/signin")
     await signUp(owner, emails[0])
-    await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
+    await expect(owner.getByRole("heading", { name: "Your wedding plans" })).toBeVisible()
     await owner.getByRole("button", { name: "Dismiss walkthrough" }).click()
     await owner.reload()
     await expect(owner.getByRole("button", { name: "Dismiss walkthrough" })).toHaveCount(0)
@@ -270,7 +273,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(owner.getByText("Your link invites", { exact: false })).toContainText("Dulha’s side")
     const created = owner.waitForResponse(response => response.url().endsWith("/api/v1/negotiations") &&
       response.request().method() === "POST")
-    await owner.getByRole("button", { name: "Create negotiation" }).click()
+    await owner.getByRole("button", { name: "Create plan & invite family" }).click()
     const creation = await created
     expect(creation.ok()).toBeTruthy()
     negotiationId = (await creation.json()).negotiation.id
@@ -377,7 +380,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     await owner.getByLabel("Email address").fill(emails[0])
     await owner.getByLabel("Password", { exact: true }).fill(replacement)
     await owner.getByRole("button", { name: "Sign in", exact: true }).click()
-    await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
+    await expect(owner.getByRole("heading", { name: "Your wedding plans" })).toBeVisible()
     await expect(owner.getByRole("link", { name: /Mumbai/ })).toHaveCount(2)
 
     await guest.goto(`/negotiations/${negotiationId}/shared`)
@@ -385,7 +388,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     const fileReady = guest.waitForEvent("download")
     await guest.getByRole("button", { name: "Download PDF" }).click()
     const file = await fileReady
-    expect(file.suggestedFilename()).toBe(`samjhauta-${negotiationId}.pdf`)
+    expect(file.suggestedFilename()).toBe("samjhauta_between_Rohan_Shah_and_Asha_Rao.pdf")
     expect((await readFile(await file.path())).subarray(0, 5).toString()).toBe("%PDF-")
 
     await guest.getByRole("button", { name: "Delete negotiation" }).click()
@@ -393,7 +396,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(guest.getByRole("heading", { name: "Your shared negotiation" })).toBeVisible()
     await guest.getByRole("button", { name: "Delete negotiation" }).click()
     await guest.getByRole("button", { name: "Confirm deletion" }).click()
-    await expect(guest.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
+    await expect(guest.getByRole("heading", { name: "Your wedding plans" })).toBeVisible()
     await expect(guest.getByRole("link", { name: /Mumbai/ })).toHaveCount(1)
     await owner.goto(`/negotiations/${negotiationId}/shared`)
     await expect(owner.getByRole("alert")).toContainText("Negotiation unavailable.")
@@ -411,7 +414,7 @@ test("two verified families submit privately, watch a live negotiation, and star
   }
 })
 
-test("different families negotiate a changed full-budget proposal and both confirm it", async ({ browser }, testInfo) => {
+for (const acceptedRound of [1, 2]) test("both families accept round " + acceptedRound + " of a full-budget proposal", async ({ browser }, testInfo) => {
   test.skip(!secret, "Use the isolated local Supabase stack")
   const [a, b] = crypto.getRandomValues(new Uint8Array(2))
   const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: { "X-Forwarded-For": "198.18." + a + "." + b } })
@@ -441,12 +444,12 @@ test("different families negotiate a changed full-budget proposal and both confi
   }
   async function confirm(page: Page) {
     await page.getByRole("checkbox", { name: /I reviewed the full budget/ }).check()
-    await page.getByRole("button", { name: "Confirm this proposal" }).click()
+    await page.getByRole("button", { name: "Accept this proposal" }).click()
   }
   try {
     await owner.goto("/signin")
     await signUp(owner, emails[0])
-    await expect(owner.getByRole("heading", { name: "Your negotiations" })).toBeVisible()
+    await expect(owner.getByRole("heading", { name: "Your wedding plans" })).toBeVisible()
     await owner.goto("/")
     await expect(owner.getByRole("link", { name: "Your profile" })).toBeVisible()
     await expect(owner.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0)
@@ -455,7 +458,7 @@ test("different families negotiate a changed full-budget proposal and both confi
     await owner.getByLabel("Wedding city").fill("Bengaluru browser " + crypto.randomUUID().slice(0, 8))
     await owner.getByLabel("Your side").selectOption("dulhan")
     const created = owner.waitForResponse(response => response.url().endsWith("/api/v1/negotiations") && response.request().method() === "POST")
-    await owner.getByRole("button", { name: "Create negotiation" }).click()
+    await owner.getByRole("button", { name: "Create plan & invite family" }).click()
     id = (await (await created).json()).negotiation.id
     const invite = await owner.getByLabel("Invitation link").inputValue()
     await guest.goto(invite)
@@ -466,8 +469,9 @@ test("different families negotiate a changed full-budget proposal and both confi
     await expect(guest.getByText("The other family has submitted. It’s your turn.")).toBeVisible()
     await expect(guest.getByText("Lantern Gardens", { exact: true })).toHaveCount(0)
     await enter(guest, "Mumbai", "Harbour Hall", "Reception", "700000", "110", "200", "45000")
-    await expect(guest.getByRole("heading", { name: "Your shared negotiation" })).toBeVisible()
+    await expect(guest.getByRole("heading", { name: "Dulha Test & Dulhan Test" })).toBeVisible()
     await work(1)
+    await expect(guest.getByText(/Round 1 · Comparing your priorities/)).toBeVisible()
     const first = guest.getByRole("article").filter({ has: guest.getByRole("heading", { name: "First proposal" }) })
     await expect(first).toContainText("contribution limits, preferred cities, preferred venues, guest ranges, required functions.")
     await expect(first.getByRole("region", { name: "Full wedding budget" }).locator(".budget-lines > li")).toHaveCount(6)
@@ -480,26 +484,37 @@ test("different families negotiate a changed full-budget proposal and both confi
     await guest.setViewportSize({ width: 390, height: 844 })
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await guest.screenshot({ path: testInfo.outputPath("first-proposal-mobile.png"), fullPage: true })
+    await expect(first.locator(".decision-pair")).toContainText("Your turn")
+    await guest.getByRole("link", { name: "Review costs" }).click()
+    await expect(first.getByText("Where the money goes")).toBeInViewport()
+    await guest.getByRole("link", { name: "Go to your response" }).click()
+    await expect(guest.getByRole("button", { name: "Accept this proposal" })).toBeDisabled()
     await confirm(guest)
     await expect(guest.getByRole("status").filter({ hasText: "Your response is saved." })).toBeVisible()
     await expect(guest.getByRole("heading", { name: "Wedding plan confirmed by both families" })).toHaveCount(0)
-    await owner.getByText("Edit my terms or add quotes for the next round").click()
-    await owner.getByLabel("Maximum guests").fill("140")
-    await owner.getByRole("button", { name: "Send revised terms" }).click()
-    await expect(owner.getByText(/Comparing a counterproposal|Proposal queued/)).toBeVisible()
-    await work(2)
-    await expect(owner.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
-    await expect(guest.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
-    await expect(guest.getByRole("region", { name: "Full wedding budget" }).first()).toContainText("₹6,07,700")
-    await expect(guest.getByRole("region", { name: "Earlier proposals" })).toContainText("Round 1")
-    await expect(guest.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
-    await confirm(owner)
-    await expect(owner.getByRole("status").filter({ hasText: "Your response is saved." })).toBeVisible()
-    await confirm(guest)
+    if (acceptedRound === 1) {
+      await confirm(owner)
+    } else {
+      await owner.getByText("Suggest changes to my terms or costs").click()
+      await owner.getByLabel("Maximum guests").fill("140")
+      await owner.getByRole("button", { name: "Send revised terms" }).click()
+      await expect(owner.getByText(/Comparing a counterproposal|Proposal queued/)).toBeVisible()
+      await work(2)
+      await expect(owner.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
+      await expect(guest.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
+      await expect(guest.getByRole("region", { name: "Full wedding budget" }).first()).toContainText("₹6,07,700")
+      await expect(guest.getByRole("region", { name: "Earlier proposals" })).toContainText("Round 1")
+      await expect(guest.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
+      await confirm(owner)
+      await expect(owner.getByRole("status").filter({ hasText: "Your response is saved." })).toBeVisible()
+      await confirm(guest)
+    }
     for (const page of [owner, guest])
       await expect(page.getByRole("heading", { name: "Wedding plan confirmed by both families" })).toBeVisible()
     const download = guest.waitForEvent("download")
     await guest.getByRole("button", { name: "Download plan summary" }).click()
+    expect((await download).suggestedFilename()).toBe("samjhauta_between_Dulha_Test_and_Dulhan_Test.pdf")
+    await expect(guest.getByText("both accepted round " + acceptedRound, { exact: false })).toBeVisible()
     expect((await readFile(await (await download).path())).subarray(0, 5).toString()).toBe("%PDF-")
     await owner.getByRole("button", { name: "Sign out", exact: true }).click()
     await owner.goto("/")

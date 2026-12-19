@@ -1,9 +1,9 @@
 :root {
   --display: "Playfair Variable", Georgia, serif;
   --body: "Poppins", system-ui, sans-serif;
-  --canvas: #d8e4da;
+  --canvas: #f8f7f1;
   --background: #fcf9f2;
-  --card: #fffdf8;
+  --card: #ffffff;
   --foreground: #191c1b;
   --muted: #404945;
   --surface: #eef3ec;
@@ -18,7 +18,7 @@
   --vine: #6d8b74;
   --blossom: #a03f32;
   --border: #c9d3ca;
-  --control-border: #707974;
+  --control-border: #8a978d;
   --ring: #1b4d3e;
   --error: #93000a;
   --error-surface: #ffdad6;
@@ -59,15 +59,6 @@ body {
   background: var(--canvas);
   color: var(--foreground);
   font-family: var(--body);
-}
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  background: url("/mandap-wallpaper.svg") repeat;
-  opacity: var(--wallpaper-opacity);
-  pointer-events: none;
 }
 #root { position: relative; z-index: 1; min-height: 100vh; }
 ::selection { color: var(--gold-ink); background: var(--gold-soft); }

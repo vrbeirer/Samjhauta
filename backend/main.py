@@ -117,6 +117,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=frontend_origins(),
         allow_methods=["GET", "POST", "PUT"],
+        expose_headers=["Content-Disposition"],
         allow_headers=[
             "Authorization",
             "Content-Type",

@@ -2,7 +2,7 @@ import { ArrowDown, ArrowRight, LockKeyhole, Plus } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
 import { Brand } from "./brand"
-import { familyPortrait, Flower, MandapCrown, portraits, WeddingAvatar, WeddingScene, type Portrait } from "./wedding-art"
+import { familyPortrait, Flower, portraits, WeddingAvatar, WeddingScene, type Portrait } from "./wedding-art"
 import "./home.css"
 
 const steps = [
@@ -19,6 +19,25 @@ const questions = [
   ["How are wedding costs checked?", "Every proposal shows venue, taxes, catering, décor, photography, and transport. Published quotes, family entries, and planning estimates are labeled."],
   ["What if the two sides can’t agree?", "Either family can ask the mediator for another proposal. Samjhauta saves the differences after four rounds if you haven't agreed."],
 ]
+
+function Example() {
+  const [second, setSecond] = useState(false)
+  return <section className="example" aria-label="Example wedding negotiation">
+    <div className="sample-head"><span>Sample plan</span><span>Round {second ? 2 : 1} / 4</span></div>
+    <h2>Pranav &amp; Siddhi</h2>
+    <div key={String(second)} aria-live="polite" className="sample-body">
+      <p>Mumbai · {second ? 120 : 150} guests · Wedding &amp; reception</p>
+      <strong>{second ? "₹6,00,000" : "₹7,50,000"}</strong>
+      <div className="split-line" />
+      <div className="sample-split">
+        <span>Pranav’s share<b>{second ? "₹2,40,000" : "₹3,00,000"}</b></span>
+        <span>Siddhi’s share<b>{second ? "₹3,60,000" : "₹4,50,000"}</b></span>
+      </div>
+      <p>{second ? "Both accepted · 30 fewer guests brought the estimate down by ₹1,50,000." : "Siddhi requested a smaller gathering to keep the total within ₹6 lakh."}</p>
+    </div>
+    <button onClick={() => setSecond(!second)}>{second ? "← Compare with round 1" : "See the revised plan →"}</button>
+  </section>
+}
 
 export default function Home() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
@@ -68,35 +87,28 @@ export default function Home() {
         </nav>
       </div>
     </header>
-    <main id="main" className="home-width home-frame mandap-frame">
-      <MandapCrown />
+    <main id="main" className="home-width home-frame">
+
       <section className="home-hero" aria-labelledby="home-title">
         <div className="hero-copy">
           <h1 id="home-title">Two families.<br /><span>One wedding.</span></h1>
-          <p className="hero-description">Decide what matters to your family, hear the other side, and find a wedding plan you can both say yes to.</p>
+          <p className="hero-description">Compare two families’ priorities, see what each would pay and agree on a wedding plan in up to four rounds.</p>
           <div className="hero-actions">
             <a className="home-cta" href={session ? "/app" : "/signup"}>{session ? "Open your plans" : "Start a wedding plan"} <ArrowRight size={19} aria-hidden="true" /></a>
             <a className="hero-link" href="#how">How it works <ArrowDown size={16} aria-hidden="true" /></a>
           </div>
           <div className="hero-privacy-row">
-            <div className="hero-family-portraits">
-              {(Object.keys(portraits) as Portrait[]).map(portrait =>
-                <WeddingAvatar key={portrait} portrait={portrait} size={40} alt={portraits[portrait]} />)}
-            </div>
             <p className="hero-privacy"><LockKeyhole size={17} aria-hidden="true" /> Your details stay private until both sides submit.</p>
           </div>
         </div>
-        <WeddingScene className="hero-art" priority />
+        <Example />
       </section>
 
       <section className="home-together" aria-labelledby="together-title">
-        <div className="together-illustration">
-          <img src="/mandap-art/families.jpg" width={1200} height={896}
-            alt="Elders from the two families chatting over chai" loading="lazy" />
-        </div>
+        <WeddingScene className="hero-art" />
         <div>
-          <h2 id="together-title">Begin with what you share.</h2>
-          <p>See where your families agree on the celebration and what you still need to decide together.</p>
+          <h2 id="together-title">Two yeses, one plan.</h2>
+          <p>Review the venue, guest count and full cost together. If either family wants a change, compare another proposal. Only the round you both accept becomes your plan.</p>
         </div>
       </section>
 

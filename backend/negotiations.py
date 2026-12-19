@@ -26,7 +26,7 @@ from pydantic import (
 from backend.agents.schemas import GapReport, NegotiationRound, Plan
 from backend.contracts import Side
 from backend.ingress import client_ip
-from backend.negotiation_pdf import wedding_pdf
+from backend.negotiation_pdf import pdf_disposition, wedding_pdf
 from backend.result_engine import ResultFacts
 from backend.scope import FILTER_VERSION, blocked_filters, trace_filter
 from backend.submissions import SideSubmission, SubmissionInput
@@ -1010,7 +1010,7 @@ async def export_negotiation(
             client,
             negotiation_id,
             access_token,
-            f"{LIVE_FIELDS},city,host_name,negotiation_members(side),side_submissions(*)",
+            f"{LIVE_FIELDS},city,host_name,created_by,previous_attempt_id,negotiation_members(side),side_submissions(*)",
         )
         side = row["negotiation_members"][0]["side"]
         own_submission = next(
@@ -1043,6 +1043,22 @@ async def export_negotiation(
             result_facts=facts,
             wedding_rounds=snapshot.wedding_rounds,
         )
+        disposition = f'attachment; filename="samjhauta-{negotiation_id}.json"'
+        if extension == "pdf":
+            names = (await read_member_names(client, user.id, [negotiation_id])).get(
+                negotiation_id, {}
+            )
+            inviter = row.get("host_name")
+            # A retry can be opened by either member. It inherits the original host name.
+            is_host = (
+                inviter == names.get(side) if row.get("previous_attempt_id")
+                else str(row.get("created_by")) == str(user.id)
+            )
+            if is_host:
+                if inviter:
+                    names.setdefault(side, inviter)
+                inviter = None
+            disposition = pdf_disposition(names)
         content = (
             await asyncio.to_thread(
                 wedding_pdf,
@@ -1052,10 +1068,8 @@ async def export_negotiation(
                 document.submission,
                 document.rounds,
                 document.outcome,
-                row.get("host_name"),
-                (await read_member_names(client, user.id, [negotiation_id])).get(
-                    negotiation_id
-                ),
+                inviter,
+                names,
                 facts,
                 view == "summary",
                 document.wedding_rounds,
@@ -1082,7 +1096,7 @@ async def export_negotiation(
         headers={
             "Cache-Control": "no-store",
             "Vary": "Accept",
-            "Content-Disposition": f'attachment; filename="samjhauta-{negotiation_id}.{extension}"',
+            "Content-Disposition": disposition,
         },
     )
 

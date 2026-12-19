@@ -103,8 +103,8 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft, 
 
   return <form onSubmit={submit} className="card submission-form">
     <div className="form-heading">
-      <h2>{onRevision ? "Revise your family’s terms" : "Your submission"}</h2>
-      <p className="muted">{onRevision ? "Your updated terms will be shared and used in the next proposal." : draft && !saved ? "Review or edit your previous answers before submitting again." : "Set the limits your side can work with."}</p>
+      <h2>{onRevision ? "Revise your family’s terms" : "Your family’s preferences"}</h2>
+      <p className="muted">{onRevision ? "Your updated terms will be shared and used in the next proposal." : draft && !saved ? "Review or edit your previous answers before submitting again." : "Budget, celebrations, guests and venue. Both families will review a proposal after you both save."}</p>
     </div>
     <section className="form-section">
       <h3><IndianRupee aria-hidden="true" /> Budget</h3>
@@ -160,6 +160,7 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft, 
     <div className="form-actions">
       <ErrorMessage error={error} />
       {notice && <p role="status" className="notice"><Check size={16} aria-hidden="true" /> {notice}</p>}
+      {!onRevision && negotiation.other_submitted && <p className="notice">The other family has submitted. Saving now shares both sets of answers and starts the comparison.</p>}
       <Button type="submit" disabled={busy}>{busy ? "Saving…" : onRevision ? "Send revised terms" : saved ? "Save changes" : "Save submission"}</Button>
       {!onRevision && <p className="muted"><LockKeyhole size={15} aria-hidden="true" /> Your answers are private until both families submit. Only the two linked accounts can access the plan. This planning aid does not create a binding agreement.</p>}
     </div>

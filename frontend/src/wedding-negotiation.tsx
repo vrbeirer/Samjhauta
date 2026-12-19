@@ -51,21 +51,20 @@ const sides = ["dulhan", "dulha"] as const
 const categories = { venue: "Venue", tax: "Tax", catering: "Catering", decor: "Décor", photography: "Photography", transport: "Transport" }
 const provenance = { quoted: "Quoted", entered: "Entered by a family", estimated: "Estimated" }
 const concernLabels = { budget: "Contribution", city: "City", venue: "Venue", guests: "Guest count", functions: "Required functions" }
-const responseNames = { confirm: "Confirmed", revise: "Requested changes" }
+const responseNames = { confirm: "Accepted", revise: "Requested changes" }
 const number = (value: number) => value.toLocaleString("en-IN")
 
 function Budget({ proposal, negotiation }: { proposal: Proposal; negotiation: Negotiation }) {
   return <section className="stack wedding-budget" aria-label="Full wedding budget">
-    <div className="plan-facts">
-      <div><strong>Full wedding estimate</strong><p>{rupees(proposal.total_paise, true)}</p></div>
-      <div><strong>{proposal.remaining_paise >= 0 ? "Remaining budget" : "Over budget"}</strong><p>{rupees(Math.abs(proposal.remaining_paise), true)}</p></div>
-      <div><strong>{number(proposal.guests)} guests</strong><p>{proposal.venue}, {proposal.city}</p></div>
-    </div>
+    <p><strong>Full wedding estimate · {rupees(proposal.total_paise, true)}</strong> · {proposal.remaining_paise >= 0 ? "Remaining budget" : "Over budget"} {rupees(Math.abs(proposal.remaining_paise), true)}</p>
+    <p>{proposal.venue}, {proposal.city} · {number(proposal.guests)} guests</p>
     <p className="caption wedding-functions">Functions: {proposal.functions.join(", ")}</p>
+    <h3>Where the money goes</h3>
     <ul className="budget-lines">
       {proposal.costs.map(cost => <li key={cost.category}>
         <div>{categories[cost.category]} <small>{provenance[cost.provenance]}{cost.entered_by ? " · " + participantName(negotiation, cost.entered_by) : ""}</small></div>
         <strong>{rupees(cost.amount_paise, true)}</strong>
+        <div className="cost-meter" aria-hidden="true"><i style={{ width: Math.min(100, cost.amount_paise * 100 / Math.max(1, proposal.total_paise)) + "%" }} /></div>
         <p className="caption">
           {cost.category === "catering" && cost.unit_paise != null && cost.quantity != null &&
             <>{rupees(cost.unit_paise, true)} per guest per meal × {number(cost.quantity)} meals. </>}
@@ -97,7 +96,7 @@ function AssessmentCards({ round, negotiation }: { round: WeddingRound; negotiat
     [...first.required_functions].sort().join() !== [...second.required_functions].sort().join() && "required functions",
   ].filter(Boolean)
   return <section className="stack" aria-label="Family positions">
-    <h3>Where the families differ</h3>
+    <h3>{differences.length ? "Where the families differ" : "Where you agree"}</h3>
     <p>{differences.length ? "The submitted terms differ on " + differences.join(", ") + "." : "Both families gave the same terms for these choices."}</p>
     <div className="summary-grid">
       {sides.map(side => {
@@ -105,16 +104,69 @@ function AssessmentCards({ round, negotiation }: { round: WeddingRound; negotiat
         const response = round.responses[side]
         return <article className="card stack family-assessment" key={side}>
           <h4>{participantName(negotiation, side)}</h4>
-          <p className="caption">{response ? responseNames[response.action] : "Response pending"}</p>
+          <p className="caption">{response ? responseNames[response.action] : side === negotiation.side ? "Your turn to respond" : "Awaiting their response"}</p>
           <p>{position.requested_venue}, {position.requested_city}</p>
           <p>{number(position.guest_minimum)}–{number(position.guest_maximum)} guests</p>
           <p>Required: <span className="wedding-functions">{position.required_functions.join(", ") || "None"}</span></p>
-          <p>{position.concerns.length ? "Changes this proposal asks of them: " + position.concerns.map(c => concernLabels[c].toLowerCase()).join(", ") + "." : "This proposal fits their submitted choices."}</p>
+          <p>{position.concerns.length ? "Compromises on " + position.concerns.map(c => concernLabels[c].toLowerCase()).join(", ") + "." : "This proposal fits their submitted choices."}</p>
           {position.counter && <p className="caption">Their agent suggests {position.counter.venue}, {position.counter.city}, for {number(position.counter.guests)} guests and <span className="wedding-functions">{position.counter.functions.join(", ")}</span>. Estimated share {rupees(position.counter.share_paise, true)}.</p>}
         </article>
       })}
     </div>
   </section>
+}
+
+function RoundTrack({ current }: { current: number }) {
+  return <ol className="round-track" aria-label="Round progress">
+    {[1, 2, 3, 4].map(step => <li key={step} aria-current={step === current ? "step" : undefined}
+      className={step < current ? "past" : ""}>Round {step}</li>)}
+  </ol>
+}
+
+function RoundIntro({ round, negotiation, reveal }: {
+  round: WeddingRound; negotiation: Negotiation; reveal: () => void
+}) {
+  const { assessments, remaining_paise } = round.proposal
+  const low = Math.max(assessments.dulha.guest_minimum, assessments.dulhan.guest_minimum)
+  const high = Math.min(assessments.dulha.guest_maximum, assessments.dulhan.guest_maximum)
+  return <section className="card stack round-intro" role="status">
+    <RoundTrack current={round.number} />
+    <h2>Round {round.number} · Comparing your priorities</h2>
+    <div className="decision-pair">{sides.map(side => <div key={side}>
+      <strong>{participantName(negotiation, side)}</strong>
+      <span>{assessments[side].requested_city} · {rupees(assessments[side].cap_paise, true)} limit</span>
+    </div>)}</div>
+    <p>{low > high ? "Your guest ranges don’t overlap." : "Shared guest range · " + (low === high ? number(low) : number(low) + "–" + number(high))}</p>
+    <p>{remaining_paise < 0 ? "The estimate exceeds your combined budget by " : "Within your combined budget · remaining "}{rupees(Math.abs(remaining_paise), true)}</p>
+    <button type="button" onClick={reveal}>View proposal now →</button>
+  </section>
+}
+
+function DecisionSummary({ negotiation, round, previous }: {
+  negotiation: Negotiation; round: WeddingRound; previous?: WeddingRound
+}) {
+  const plan = round.proposal
+  const delta = previous && plan.total_paise - previous.proposal.total_paise
+  return <div className="decision-summary stack">
+    <div><p className="caption">Estimated wedding cost</p>
+      <strong className="round-total">{rupees(plan.total_paise, true)}</strong>
+      {delta !== undefined && <p>{delta === 0 ? "Same total as last round" :
+        rupees(Math.abs(delta), true) + (delta < 0 ? " less" : " more") + " than last round"}</p>}
+      <p>{plan.venue}, {plan.city} · {number(plan.guests)} guests</p>
+      <p className="caption wedding-functions">{plan.functions.join(" · ")}</p>
+    </div>
+    <div className="decision-pair" aria-live="polite">{sides.map(side => {
+      const answer = round.responses[side]
+      const share = plan.contributions_paise[side]
+      const margin = plan.assessments[side].cap_paise - share
+      return <div key={side}>
+        <strong>{participantName(negotiation, side)}{side === negotiation.side && " (you)"}</strong>
+        <span>{rupees(share, true)} share</span>
+        <small>{margin === 0 ? "At limit" : rupees(Math.abs(margin), true) + (margin > 0 ? " below limit" : " over limit")}</small>
+        <b data-choice={answer?.action}>{answer ? responseNames[answer.action] : side === negotiation.side ? "Your turn" : "Awaiting response"}</b>
+      </div>
+    })}</div>
+  </div>
 }
 
 export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable, refreshVersion }: {
@@ -226,56 +278,91 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
   const lastRevision = rounds.slice().reverse().find(round => round.responses[side]?.revision)?.responses[side]?.revision
   const revision: Submission | undefined = lastRevision && original ? { ...original, ...lastRevision } : original
   const editable = latest && !done && !ownResponse
+  const introKey = "round:" + id + ":" + side + ":" + latest?.number
+  const [revealed, setRevealed] = useState("")
+  const preview = editable && !loadError && revealed !== introKey &&
+    !sessionStorage.getItem(introKey) && !matchMedia("(prefers-reduced-motion: reduce)").matches
+  const reveal = useCallback(() => {
+    sessionStorage.setItem(introKey, "seen")
+    setRevealed(introKey)
+  }, [introKey])
+  useEffect(() => {
+    if (!preview) return
+    const timer = window.setTimeout(reveal, 2600)
+    return () => window.clearTimeout(timer)
+  }, [preview, reveal])
+  const stage = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (latest || waitingForCounter) {
+      if (preview || waitingForCounter) stage.current?.focus({ preventScroll: true })
+      stage.current?.scrollIntoView({ block: "start" })
+    }
+  }, [latest?.number, preview, done, ownResponse?.action, waitingForCounter])
+  const next = Math.min(4, (latest?.number ?? 0) + 1)
   return <section className="stack" aria-label="Negotiation rounds">
-    <ErrorMessage error={loadError || actionError} />
+    <div ref={stage} className="round-stage" tabIndex={-1} role="group" aria-label="Proposal progress">
+    <ErrorMessage error={loadError || (!editable ? actionError : "")} />
     {loadError && <Button type="button" variant="outline" onClick={() => void load()}>Refresh proposal</Button>}
     {execution?.status === "stuck" && !done ? <section className="card stack">
       <h2>Proposal paused</h2>
       <p>Your submissions and saved responses are available.</p>
       {execution.can_resume && <Button type="button" disabled={pending} onClick={() => void move("start")}>Resume negotiation</Button>}
     </section> : (!latest || waitingForCounter) && !loadError && <section className="card stack">
+      <RoundTrack current={next} />
+      <h2>Round {next} · Preparing a plan for {participantName(negotiation, "dulha")} and {participantName(negotiation, "dulhan")}</h2>
       <WeddingStatus label={execution?.status === "queued" ? "Proposal queued" : waitingForCounter ? "Comparing a counterproposal" : "Comparing both families’ terms"} />
       <p className="caption">Both submissions are saved. This page updates when the next proposal is ready.</p>
     </section>}
-    {latest && <article className="card stack wedding-proposal final-outcome" key={latest.number}>
+    {latest && preview && <RoundIntro round={latest} negotiation={negotiation} reveal={reveal} />}
+    </div>
+    {latest && !preview && !waitingForCounter && <article className="card stack wedding-proposal final-outcome" key={latest.number}>
       {settled && celebrate && <PlanCelebration />}
-      <header className="stack">
-        <p className="eyebrow">Round {latest.number} of 4</p>
+      <header className="stack" aria-live="polite">
+        <RoundTrack current={latest.number} />
         <h2>{settled ? "Wedding plan confirmed by both families" : exhausted ? "No agreement after four rounds" : latest.number === 1 ? "First proposal" : "Counterproposal"}</h2>
-        {editable && <a className="transcript-jump" href="#proposal-response">Go to your response</a>}
-        <ul className="constraint-list">{latest.changes.map(change => <li key={change}>{change}</li>)}</ul>
+        <DecisionSummary round={latest} previous={rounds.at(-2)} negotiation={negotiation} />
+        {settled && <p className="agreed" role="status">✓ {participantName(negotiation, "dulha")} and {participantName(negotiation, "dulhan")} both accepted round {latest.number}.</p>}
+        {ownResponse && !otherResponse && !done && <p className="notice" role="status">Your response is saved. Waiting for {participantName(negotiation, otherSide[side])}. This page updates automatically.</p>}
+        {done && <ResultActions id={id} token={token} fit={settled} navigate={navigate} />}
+        {latest.number > 1 && <ul className="constraint-list">{latest.changes.map(change => <li key={change}>{change}</li>)}</ul>}
       </header>
       {latest.proposal.blockers.length > 0 && <div className="notice stack">
         <strong>This proposal needs changes</strong>
         <ul className="constraint-list">{latest.proposal.blockers.map(reason => <li key={reason}>{reason}</li>)}</ul>
       </div>}
-      <Budget proposal={latest.proposal} negotiation={negotiation} />
-      <AssessmentCards round={latest} negotiation={negotiation} />
-      {editable && <section className="stack" id="proposal-response" tabIndex={-1} aria-label="Respond to proposal">
+      {editable && <div className="decision-bar">
+        <a className="transcript-jump" href="#proposal-budget">Review costs</a>
+        <a className="transcript-jump" href="#proposal-response">Go to your response</a>
+      </div>}
+
+      {editable && <section id="proposal-response" className="stack response-panel" tabIndex={-1} aria-label="Respond to proposal">
         <h3>Your response to round {latest.number}</h3>
-        <p className="caption">{latest.number < 4 ? "If either family requests changes, both review a new proposal." : "This is the final round. If either family requests changes, this attempt closes without agreement."}</p>
+        {actionError && <ErrorMessage error={actionError} />}
+        <p className="caption">{latest.number < 4 ? "Both families must accept this same round. A change request starts a new round after both respond." : "This is the final round. If either family requests changes, this attempt closes without agreement."}</p>
         {latest.proposal.can_confirm && <label className="check">
           <input type="checkbox" checked={acknowledgedRound === latest.number} onChange={event => setAcknowledgedRound(event.target.checked ? latest.number : undefined)} />
           I reviewed the full budget, including estimates and my family’s share.
         </label>}
         <div className="result-actions">
-          {latest.proposal.can_confirm && <Button type="button" disabled={pending || acknowledgedRound !== latest.number} onClick={() => void respond("confirm")}>Confirm this proposal</Button>}
-          <Button type="button" disabled={pending} variant="outline" onClick={() => void respond("revise")}>{latest.number === 4 ? "Request changes and close this attempt" : "Ask for another option"}</Button>
+          {latest.proposal.can_confirm && <Button type="button" disabled={pending || acknowledgedRound !== latest.number} onClick={() => void respond("confirm")}>Accept this proposal</Button>}
+          <Button type="button" disabled={pending} variant="outline" onClick={() => void respond("revise")}>{latest.number === 4 ? "Request changes and close this attempt" : "Request another option"}</Button>
         </div>
         {latest.number < 4 && <details className="round-costs">
-          <summary>Edit my terms or add quotes for the next round</summary>
+          <summary>Suggest changes to my terms or costs</summary>
           <fieldset disabled={pending}>
             <SubmissionForm negotiation={negotiation} token={token} revision={revision} onRevision={input => respond("revise", input)} />
           </fieldset>
         </details>}
       </section>}
-      {ownResponse && !otherResponse && !done && <p className="notice" role="status">Your response is saved. Waiting for {participantName(negotiation, otherSide[side])}.</p>}
+      <div id="proposal-budget" tabIndex={-1}>
+        <Budget proposal={latest.proposal} negotiation={negotiation} />
+      </div>
+      <AssessmentCards round={latest} negotiation={negotiation} />
       {exhausted && <Button type="button" disabled={pending} onClick={() => void move("attempts")}>Start a new attempt</Button>}
-      {done && <ResultActions id={id} token={token} fit={settled} navigate={navigate} />}
     </article>}
-    {rounds.length > 1 && <section className="card stack" aria-label="Earlier proposals">
+    {(rounds.length > 1 || waitingForCounter) && <section className="card stack" aria-label="Earlier proposals">
       <h2>Earlier proposals</h2>
-      {rounds.slice(0, -1).reverse().map(round => <details className="round-costs" key={round.number}>
+      {rounds.slice(0, waitingForCounter ? rounds.length : -1).reverse().map(round => <details className="round-costs" key={round.number}>
         <summary>Round {round.number} · {round.proposal.city} · {rupees(round.proposal.total_paise, true)}</summary>
         <Budget proposal={round.proposal} negotiation={negotiation} />
         <AssessmentCards round={round} negotiation={negotiation} />

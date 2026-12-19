@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Check, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { ApiError, api, apiResponse, executionName, message, otherSide, participantName, resultName, sideName, stateName, type Invite, type InvitePreview, type Negotiation, type Side, type Submission, type SubmissionInput, type Summary } from "./api"
+import { ApiError, api, apiResponse, pdfFilename, executionName, message, otherSide, participantName, resultName, sideName, stateName, type Invite, type InvitePreview, type Negotiation, type Side, type Submission, type SubmissionInput, type Summary } from "./api"
 import { SubmissionForm, SubmissionSummary } from "./submission"
 import { Transcript } from "./transcript"
 import { WeddingNegotiation } from "./wedding-negotiation"
@@ -11,7 +11,7 @@ function planStatus(item: Summary) {
   if (item.decision_version === 3) {
     if (item.state === "ACCEPTED") return "Confirmed by both families"
     if (item.state === "FLAGGED_GAP") return "No agreement after four rounds"
-    if (item.state === "NEGOTIATING" && item.execution?.status === "waiting") return "Awaiting family responses"
+    if (item.state === "NEGOTIATING" && item.execution?.status === "waiting") return "Open to review responses"
   }
   if (item.result_kind) return resultName[item.result_kind]
   if (item.execution && item.execution.status !== "done") return executionName[item.execution.status]
@@ -78,15 +78,15 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
   return <>
     <div className="page-heading">
       <p className="eyebrow"><LockKeyhole size={15} aria-hidden="true" /> Private workspace</p>
-      <h1>{historyOnly ? "Negotiation history" : "Your negotiations"}</h1>
-      <p className="muted">{historyOnly ? "See the plans you started or joined, and reopen their transcripts." : "Create a plan for one wedding, or return to a negotiation you’ve joined."}</p>
+      <h1>{historyOnly ? "Negotiation history" : "Your wedding plans"}</h1>
+      <p className="muted">{historyOnly ? "See the plans you started or joined, and reopen their transcripts." : "Open a plan to see whose turn it is, or start a new one."}</p>
     </div>
-    {!historyOnly && showIntro && <section className="card stack dashboard-intro" aria-labelledby="first-plan">
+    {!historyOnly && showIntro && !loading && !items.length && <section className="card stack dashboard-intro" aria-labelledby="first-plan">
       <h2 id="first-plan">Your first wedding plan</h2>
       <ol>
-        <li>Create a negotiation or open a family invitation.</li>
-        <li>Submit your family’s limits privately.</li>
-        <li>Review the result together once both families submit.</li>
+        <li>Invite the other family.</li>
+        <li>Set your budget privately.</li>
+        <li>Review and accept a plan together.</li>
       </ol>
       <Button type="button" variant="outline" onClick={() => {
         localStorage.setItem(introKey, "dismissed")
@@ -101,8 +101,8 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
         {error && <div className="empty-state"><WeddingAvatar portrait={familyPortrait[preferredSide || "dulhan"]} size={64} /><Button type="button" variant="outline" onClick={() => void load(items.length ? cursor : null)}>Try again</Button></div>}
         {!loading && !error && items.length === 0 && <div className="empty-state">
           <div className="empty-portraits"><WeddingAvatar portrait={familyPortrait.dulhan} size={64} /><WeddingAvatar portrait={familyPortrait.dulha} size={64} /></div>
-          <h3>No negotiations yet</h3>
-          <p className="muted">Creating a negotiation gives you a private invite to send. If the other family already invited you, open their link.</p>
+          <h3>Your plans will appear here</h3>
+          <p className="muted">Start a plan to get a private invitation link. If the other family already invited you, open their link.</p>
         </div>}
         {items.length > 0 && <ol className="plans-list plans-timeline">
           {items.map(item => <li key={item.id}>
@@ -112,9 +112,9 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
                 navigate(`/negotiations/${item.id}`)
               }
             }}>
-              <div><strong>{item.city}</strong><span className="timeline-status">{planStatus(item)}</span>
+              <div><strong>{item.member_names?.dulha && item.member_names?.dulhan ? item.member_names.dulha + " & " + item.member_names.dulhan : item.city}</strong><span className="timeline-status">{planStatus(item)}</span>
                 {item.created_at && <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</time>}
-                <span>{item.member_names?.[otherSide[item.side]] ? `With ${item.member_names[otherSide[item.side]]}` : "Other family’s name unavailable"}</span></div>
+                <span>{item.member_names?.[otherSide[item.side]] ? item.city : "Open invitation details"}</span></div>
               <ArrowRight size={18} aria-hidden="true" />
             </a>
           </li>)}
@@ -122,7 +122,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
         {cursor && !error && <Button type="button" variant="outline" disabled={loading} onClick={() => void load(cursor)}>Load more</Button>}
       </section>
       {!historyOnly && <form className="card stack" onSubmit={create}>
-        <div className="section-heading"><Plus size={21} aria-hidden="true" /><h2>New negotiation</h2></div>
+        <div className="section-heading"><Plus size={21} aria-hidden="true" /><h2>Start a wedding plan</h2></div>
         <label>Your name<Input name="host_name" autoComplete="name" defaultValue={profileName} required maxLength={80} /></label>
         <label>Wedding city<Input name="city" required maxLength={120} placeholder="For example, Mumbai" /></label>
         <p className="caption">This is a starting city. Each family can choose its own preference when submitting.</p>
@@ -135,7 +135,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
         </label>
         {side && <p className="notice" aria-live="polite">You’ll join <strong>{sideName[side]}</strong>. Your link invites <strong>{sideName[side === "dulha" ? "dulhan" : "dulha"]}</strong>.</p>}
         <ErrorMessage error={createError} />
-        <Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create negotiation"} <ArrowRight size={16} aria-hidden="true" /></Button>
+        <Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create plan & invite family"} <ArrowRight size={16} aria-hidden="true" /></Button>
       </form>}
     </div>
   </>
@@ -259,7 +259,7 @@ function NegotiationDataActions({ negotiation, token, onDeleted, onUnavailable }
       const download = document.createElement("a")
       const url = URL.createObjectURL(await response.blob())
       download.href = url
-      download.download = `samjhauta-${id}.pdf`
+      download.download = pdfFilename(response)
       document.body.append(download)
       download.click()
       download.remove()
@@ -274,7 +274,7 @@ function NegotiationDataActions({ negotiation, token, onDeleted, onUnavailable }
   }
 
   return <section className="card stack negotiation-data" aria-labelledby="negotiation-data-title">
-    <h2 id="negotiation-data-title">Negotiation data</h2>
+    <h2 id="negotiation-data-title">Plan settings</h2>
     <div className="button-row">
       <Button type="button" variant="outline" disabled={busy} onClick={event => {
         trigger.current = event.currentTarget
@@ -366,7 +366,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
   useEffect(() => {
     if (!state || sharedRoute === shared) return
     navigate(`/negotiations/${id}${shared ? "/shared" : ""}`, true)
-    if (shared) heading.current?.focus({ preventScroll: true })
+    if (shared) heading.current?.focus()
   }, [id, navigate, shared, sharedRoute, state])
   useEffect(() => {
     if (state !== "CREATED") return
@@ -379,7 +379,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
 
   return <>
     <Button type="button" variant="ghost" className="back-button" onClick={() => navigate("/app")}>
-      <ArrowLeft size={16} aria-hidden="true" /> All negotiations
+      <ArrowLeft size={16} aria-hidden="true" /> All wedding plans
     </Button>
     <ErrorMessage error={error} />
     {!negotiation && (error
@@ -389,10 +389,10 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
       <div className={`page-heading detail-heading${shared ? " shared-heading" : ""}`}>
         <div>
           <p className="eyebrow"><MapPin size={15} aria-hidden="true" /> {negotiation.decision_version === 3 ? "Starting city · " : ""}{negotiation.city}</p>
-          <h1 ref={heading} tabIndex={-1}>{shared ? "Your shared negotiation" : participantName(negotiation, negotiation.side)}</h1>
-          {negotiation.host_name && <p className="muted">Invitation from <strong>{negotiation.host_name}</strong></p>}
+          <h1 ref={heading} tabIndex={-1}>{shared ? negotiation.decision_version === 3 ? participantName(negotiation, "dulha") + " & " + participantName(negotiation, "dulhan") : "Your shared negotiation" : participantName(negotiation, negotiation.side)}</h1>
+          {negotiation.host_name && !shared && negotiation.host_name !== negotiation.member_names?.[negotiation.side] && <p className="muted">Invitation from <strong>{negotiation.host_name}</strong></p>}
           {!shared && <p className="muted">{submitted
-            ? "Waiting for the other family. You can edit your answers until they submit."
+            ? "Your preferences are saved. You can edit them until the other family submits. This page updates automatically."
             : "Set your family’s budget, guest range, and wedding preferences."}</p>}
           {shared && <p className="shared-ready"><Check size={16} aria-hidden="true" /> Both families submitted</p>}
           {negotiation.previous_attempt_id && <a className="prior-attempt-link"
@@ -412,7 +412,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
         </div> :
         <div className="shared-workspace">
           {negotiation.decision_version === 3
-            ? <WeddingNegotiation negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} refreshVersion={inviteVersion} />
+            ? <WeddingNegotiation key={id} negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} refreshVersion={inviteVersion} />
             : <Transcript negotiation={negotiation} token={token} navigate={navigate} onUnavailable={load} />}
           {negotiation.decision_version === 3
             ? <details className="card round-costs original-submissions"><summary>Original family submissions</summary><FamilySubmissions negotiation={negotiation} /></details>
@@ -470,7 +470,7 @@ export function JoinView({ inviteToken, invitation, token, email, displayName, o
           setBusy(false)
         }
       }}>{busy ? "Joining…" : "Accept invitation"} <ArrowRight size={16} aria-hidden="true" /></Button>}
-      <Button type="button" variant="outline" disabled={busy} onClick={onDismiss}>Your negotiations</Button>
+      <Button type="button" variant="outline" disabled={busy} onClick={onDismiss}>Your wedding plans</Button>
     </div>
   </section>
 }
