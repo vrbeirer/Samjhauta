@@ -1,0 +1,19 @@
+.account { position: relative; z-index: 10; }
+.account button { cursor: pointer; font: inherit; color: inherit; background: transparent; border: none; }
+.account .account-trigger { display: flex; align-items: center; gap: 9px; padding: 3px; min-height: 44px; font-size: .92rem; font-weight: 500; }
+.account-trigger[aria-expanded=true] svg { transform: rotate(180deg); }
+.account-initials { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--primary-foreground); background: var(--primary); font-weight: 600; }
+.home-header .account-initials { background: #ffedd2; color: #153f35; }
+.account-first { max-width: 9rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.account-options { position: absolute; top: calc(100% + 10px); right: 0; width: min(285px, 88vw); max-height: 75svh; overflow: auto; background: var(--card); color: var(--foreground); border: 1px solid var(--border); box-shadow: 0 16px 55px #132e2230; border-radius: 16px; padding: 8px; font: 400 .9rem/1.5 var(--body); }
+.account-id { padding: 12px; margin-bottom: 6px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.account-id span { display: block; font-size: .8rem; color: var(--muted); }
+.account .account-options :is(button,a) { display: flex; align-items: center; gap: 12px; min-height: 44px; width: 100%; justify-content: start; padding: 8px 12px; border-radius: 8px; color: inherit; }
+.account-options :is(button,a):hover { background: var(--surface); }
+.account .account-options button:last-of-type { color: var(--error); }
+.account-options :focus-visible { outline-offset: -2px; }
+@media (max-width: 44rem) { .account-first { display: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .account-options:not([hidden]) { animation: open-account .18s ease-out; }
+  @keyframes open-account { from { opacity: 0; transform: translateY(-5px); } }
+}

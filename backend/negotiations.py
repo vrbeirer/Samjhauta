@@ -235,6 +235,9 @@ class ConfirmDataAction(BaseModel):
 
 
 class NegotiationSummary(BaseModel):
+    submitted: bool = False
+    round_number: int | None = Field(default=None, ge=1, le=4)
+    responded: bool = False
     id: UUID
     city: str
     state: State
@@ -764,7 +767,12 @@ async def list_negotiations(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> NegotiationPage:
     params = {
-        "select": f"id,city,state,host_name,created_at,decision_version,result_facts,run_retryable,negotiation_members(side),{RUN_FIELDS}",
+        "select": (
+            "id,city,state,host_name,created_at,decision_version,result_facts,run_retryable,"
+            "negotiation_members(side),side_submissions(side),round_number:wedding_rounds->-1->number,"
+            "dulha_action:wedding_rounds->-1->responses->dulha->action,"
+            f"dulhan_action:wedding_rounds->-1->responses->dulhan->action,{RUN_FIELDS}"
+        ),
         "order": "created_at.desc,id.desc",
         "limit": str(limit + 1),
     }
@@ -796,11 +804,17 @@ async def list_negotiations(
                 else None
             )
             kind = (row.get("result_facts") or {}).get("kind")
+            side = row["negotiation_members"][0]["side"]
             items.append(
                 NegotiationSummary.model_validate(
                     {
                         **row,
-                        "side": row["negotiation_members"][0]["side"],
+                        "side": side,
+                        "submitted": any(
+                            entry["side"] == side
+                            for entry in row.get("side_submissions", [])
+                        ),
+                        "responded": row.get(f"{side}_action") in ("confirm", "revise"),
                         "result_kind": kind,
                         "execution": execution_status(
                             row["state"],
@@ -1051,7 +1065,8 @@ async def export_negotiation(
             inviter = row.get("host_name")
             # A retry can be opened by either member. It inherits the original host name.
             is_host = (
-                inviter == names.get(side) if row.get("previous_attempt_id")
+                inviter == names.get(side)
+                if row.get("previous_attempt_id")
                 else str(row.get("created_by")) == str(user.id)
             )
             if is_host:

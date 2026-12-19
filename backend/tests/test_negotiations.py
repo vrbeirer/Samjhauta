@@ -586,3 +586,46 @@ async def test_invite_redemption_requires_a_verified_account(api_client):
         )
     assert response.status_code == 403
     assert response.json()["detail"] == "Verify your email address to continue."
+
+
+@pytest.mark.parametrize("own_response", [None, "confirm", "revise"])
+async def test_dashboard_shows_only_own_progress(api_client, own_response):
+    def handler(request):
+        if request.url.path == "/auth/v1/user":
+            return httpx.Response(
+                200,
+                json={
+                    "id": USER_ID,
+                    "role": "authenticated",
+                    "email_confirmed_at": "verified",
+                },
+            )
+        if request.url.path == "/rest/v1/rpc/negotiation_member_names":
+            return httpx.Response(200, json={})
+        assert request.url.path == "/rest/v1/negotiations"
+        assert request.headers["authorization"] == "Bearer test-user"
+        assert "side_submissions(side)" in request.url.params["select"]
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": NEGOTIATION_ID,
+                    "city": "Mumbai",
+                    "state": "NEGOTIATING",
+                    "decision_version": 3,
+                    "negotiation_members": [{"side": "dulhan"}],
+                    "side_submissions": [{"side": "dulha"}, {"side": "dulhan"}],
+                    "round_number": 2,
+                    "dulha_action": "confirm",
+                    "dulhan_action": own_response,
+                }
+            ],
+        )
+
+    async with api_client(handler) as client:
+        result = await client.get(URL, headers=USER_HEADERS)
+    assert result.status_code == 200
+    row = result.json()["items"][0]
+    assert row["submitted"] and row["round_number"] == 2
+    assert row["responded"] == bool(own_response)
+    assert not {"dulha_action", "dulhan_action", "side_submissions"}.intersection(row)

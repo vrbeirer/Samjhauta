@@ -1,10 +1,11 @@
-import { LogOut, Moon, Sun } from "lucide-react"
+import { Moon, Sun } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
 import { apiUrl, authClient, type InvitePreview, type Side } from "./api"
 import { AuthSuccess, AuthView, resetKey } from "./auth"
 import { Brand } from "./brand"
-import { Profile, readProfile } from "./profile"
+import { AccountMenu, readProfile } from "./account"
+import { Profile } from "./profile"
 import { Button, ErrorMessage } from "./ui"
 import { Flower, WeddingStatus } from "./wedding-art"
 import "./styles.css"
@@ -35,7 +36,6 @@ export default function App() {
   const [authProblem, setAuthProblem] = useState("")
   const [signedIn, setSignedIn] = useState(false)
   const [joinedSide, setJoinedSide] = useState<Side | null>(null)
-  const [signingOut, setSigningOut] = useState(false)
 
   const navigate = useCallback((next: string, replace = false) => {
     if (location.pathname !== next || location.search) {
@@ -111,7 +111,6 @@ export default function App() {
 
   async function signOut() {
     if (!client) return
-    setSigningOut(true)
     setSignedIn(false)
     setJoinedSide(null)
     setAuthProblem("")
@@ -121,11 +120,16 @@ export default function App() {
       navigate(inviteToken ? "/join" : "/signin", true)
     } catch {
       setAuthProblem("Couldn’t sign out. Try again.")
-    } finally {
-      setSigningOut(false)
     }
   }
 
+  const themeToggle = <Button type="button" variant="ghost" className="theme-toggle" aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}
+            onClick={() => {
+              const next = theme === "dark" ? "light" : "dark"
+              localStorage.setItem(themeKey, next)
+              document.documentElement.dataset.theme = next
+              setTheme(next)
+            }}>{theme === "dark" ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}{session && !reset && (theme === "dark" ? "Light theme" : "Dark theme")}</Button>
   const detail = /^\/negotiations\/([0-9a-f-]{36})(\/shared)?$/i.exec(path)
   const join = path === "/join" || (Boolean(inviteToken) && ["/signin", "/signup", "/auth/callback"].includes(path))
   const profile = session ? readProfile(session) : null
@@ -135,19 +139,12 @@ export default function App() {
       <div className="site-inner">
         <Brand />
         {session && !reset && <nav className="workspace-nav" aria-label="Your workspace">
-          {[["/app", "Plans"], ["/history", "History"], ["/profile", "Profile"]].map(([href, label]) => <a key={href} href={href} aria-current={path === href ? "page" : undefined}>{label}</a>)}
+          {[["/app", "Plans"], ["/history", "History"]].map(([href, label]) => <a key={href} href={href} aria-current={path === href ? "page" : undefined}>{label}</a>)}
         </nav>}
         <div className="header-actions">
-          <Button type="button" variant="ghost" className="theme-toggle" aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}
-            onClick={() => {
-              const next = theme === "dark" ? "light" : "dark"
-              localStorage.setItem(themeKey, next)
-              document.documentElement.dataset.theme = next
-              setTheme(next)
-            }}>{theme === "dark" ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}</Button>
-          {session && !reset && <Button type="button" variant="ghost" disabled={signingOut} onClick={signOut}>
-            <LogOut size={16} aria-hidden="true" /> {signingOut ? "Signing out…" : "Sign out"}
-          </Button>}
+          {session && !reset
+            ? <AccountMenu key={session.user.id} session={session} onSignOut={signOut}>{themeToggle}</AccountMenu>
+            : themeToggle}
         </div>
       </div>
     </header>

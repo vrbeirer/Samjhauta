@@ -370,3 +370,12 @@ textarea.control { resize: vertical; }
   .round-intro p:first-of-type { animation-delay: .65s; }
   .round-intro p:last-of-type { animation-delay: 1.25s; }
 }
+
+.site-header { position: relative; z-index: 4; }
+.dashboard-next { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 20px; padding: clamp(20px,3vw,36px); margin-bottom: 24px; border-radius: 18px; color: #fffdf6; background: linear-gradient(110deg,#0f3a30,#235746); }
+.dashboard-next div { min-width: 0; }
+.dashboard-next span { color: #ffdfa4; font-size: .9rem; }
+.dashboard-next h2 { margin: 8px 0; font-size: clamp(1.9rem,3vw,2.65rem); }
+.dashboard-next p { font-size: .88rem; }
+.dashboard-next strong { display: flex; align-items: center; gap: 14px; border-radius: 30px; padding: 12px 18px; color: #174336; background: #fffaf0; font-size: .9rem; }
+.dashboard-next:hover strong { background: #ffdfa4; }

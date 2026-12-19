@@ -1,20 +1,16 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js"
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { sideName, type Side } from "./api"
 import { AuthSuccess } from "./auth"
 import { Button, ErrorMessage, Input } from "./ui"
 import { familyPortrait, portraits, WeddingAvatar, type Portrait } from "./wedding-art"
 
-export function readProfile(session: Session) {
-  const data = session.user.user_metadata
-  return {
-    name: typeof data.full_name === "string" ? data.full_name.slice(0, 80) : "",
-    side: (data.samjhauta_side === "dulha" || data.samjhauta_side === "dulhan" ? data.samjhauta_side : "") as Side | "",
-    portrait: (Object.hasOwn(portraits, data.samjhauta_portrait ?? "") ? data.samjhauta_portrait : "") as Portrait | "",
-  }
-}
+import { readProfile } from "./account"
 
 export function Profile({ client, session, onSignOut }: { client: SupabaseClient; session: Session; onSignOut: () => Promise<void> }) {
+  useEffect(() => {
+    if (location.hash === "#settings") document.getElementById("settings")?.focus()
+  }, [])
   const [profile, setProfile] = useState(() => readProfile(session))
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState("")
@@ -59,7 +55,7 @@ export function Profile({ client, session, onSignOut }: { client: SupabaseClient
         </select></label>
         <Button type="submit" disabled={busy}>Save profile</Button>
       </form>
-      <section className="card stack">
+      <section id="settings" className="card stack" tabIndex={-1}>
         <h2>Account settings</h2>
         <form className="stack" onSubmit={event => void save(event, true)}>
           <label>New password<Input type="password" name="password" autoComplete="new-password" minLength={8} required /></label>

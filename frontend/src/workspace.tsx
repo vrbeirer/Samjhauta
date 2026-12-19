@@ -7,7 +7,19 @@ import { WeddingNegotiation } from "./wedding-negotiation"
 import { Button, ErrorMessage, Input } from "./ui"
 import { WeddingAvatar, WeddingStatus, familyPortrait } from "./wedding-art"
 
+function needsYou(item: Summary) {
+  return (item.state === "CREATED" && !item.submitted) ||
+    (item.state === "NEGOTIATING" && Boolean(item.round_number) && !item.responded) ||
+    item.execution?.status === "stuck"
+}
+
 function planStatus(item: Summary) {
+  const partner = item.member_names?.[otherSide[item.side]] || "the other family"
+  if (item.state === "CREATED") return item.submitted ? "Waiting for " + partner : "Your turn · Set your preferences"
+  if (item.execution?.status === "stuck") return "Planning paused · Review next steps"
+  if (item.state === "NEGOTIATING" && item.round_number && item.execution?.status === "waiting") {
+    return "Round " + item.round_number + " · " + (item.responded ? "Waiting for " + partner : "Your turn to respond")
+  }
   if (item.decision_version === 3) {
     if (item.state === "ACCEPTED") return "Confirmed by both families"
     if (item.state === "FLAGGED_GAP") return "No agreement after four rounds"
@@ -75,12 +87,24 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
     }
   }
 
+  const savedName = items.map(item => item.member_names?.[item.side]).find(Boolean)
+  const firstName = (profileName?.trim() || savedName)?.split(" ")[0]
+  const active = items.filter(item => item.state !== "ACCEPTED" && item.state !== "FLAGGED_GAP")
+  const next = active.find(needsYou) ?? active[0]
+  const ordered = historyOnly ? items : [...items].sort((a, b) => Number(needsYou(b)) - Number(needsYou(a)))
   return <>
     <div className="page-heading">
       <p className="eyebrow"><LockKeyhole size={15} aria-hidden="true" /> Private workspace</p>
-      <h1>{historyOnly ? "Negotiation history" : "Your wedding plans"}</h1>
-      <p className="muted">{historyOnly ? "See the plans you started or joined, and reopen their transcripts." : "Open a plan to see whose turn it is, or start a new one."}</p>
+      <h1>{historyOnly ? "Negotiation history" : firstName ? "Welcome, " + firstName : "Your wedding plans"}</h1>
+      <p className="muted">{historyOnly ? "See the plans you started or joined, and reopen their transcripts." : next ? "Here’s where you left off." : "Start a new plan or open the invitation your family sent."}</p>
     </div>
+    {!historyOnly && next && <a className="dashboard-next" href={"/negotiations/" + next.id}>
+      <div><span>{planStatus(next)}</span>
+        <h2>{next.member_names?.dulha && next.member_names?.dulhan ? next.member_names.dulha + " & " + next.member_names.dulhan : next.city}</h2>
+        <p>{sideName[next.side]} · {next.city}</p>
+      </div>
+      <strong>{next.state === "CREATED" && !next.submitted ? "Set preferences" : needsYou(next) ? "Review plan" : "View progress"} <ArrowRight size={17} /></strong>
+    </a>}
     {!historyOnly && showIntro && !loading && !items.length && <section className="card stack dashboard-intro" aria-labelledby="first-plan">
       <h2 id="first-plan">Your first wedding plan</h2>
       <ol>
@@ -105,7 +129,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
           <p className="muted">Start a plan to get a private invitation link. If the other family already invited you, open their link.</p>
         </div>}
         {items.length > 0 && <ol className="plans-list plans-timeline">
-          {items.map(item => <li key={item.id}>
+          {ordered.map(item => <li key={item.id}>
             <a href={`/negotiations/${item.id}`} onClick={event => {
               if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
                 event.preventDefault()

@@ -2,7 +2,7 @@ import { ArrowDown, ArrowRight, LockKeyhole, Plus } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
 import { Brand } from "./brand"
-import { familyPortrait, portraits, WeddingAvatar, type Portrait } from "./wedding-art"
+import { AccountMenu } from "./account"
 import "./home.css"
 
 const steps = [
@@ -68,11 +68,6 @@ export default function Home() {
     }).catch(() => { if (!cancelled) setSession(null) })
     return () => { cancelled = true; unsubscribe?.() }
   }, [])
-  const metadata = session?.user.user_metadata
-  const customPortrait = metadata?.samjhauta_portrait
-  const portrait = typeof customPortrait === "string" && Object.hasOwn(portraits, customPortrait)
-    ? customPortrait as Portrait
-    : familyPortrait[metadata?.samjhauta_side === "dulha" ? "dulha" : "dulhan"]
   useEffect(() => {
     if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return
     const observer = new IntersectionObserver(entries => {
@@ -99,7 +94,11 @@ export default function Home() {
           <a className="home-nav-extra" href="#example">Sample plan</a>
           <a className="home-nav-extra" href="#how">How it works</a>
           <a className="home-nav-extra" href="#questions">Questions</a>
-          {session ? <a className="home-profile" href="/profile" aria-label="Your profile"><WeddingAvatar portrait={portrait} size={44} /></a>
+          {session ? <AccountMenu session={session} onSignOut={async () => {
+            const { authClient } = await import("./api")
+            const result = await authClient?.auth.signOut({ scope: "local" })
+            if (result?.error) throw result.error
+          }} />
             : session === null && <a className="nav-signin" href="/signin">Sign in <ArrowRight size={16} aria-hidden="true" /></a>}
         </nav>
       </div>
