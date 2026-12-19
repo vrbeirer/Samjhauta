@@ -48,24 +48,27 @@ async function submitSide(page: Page, budget: string, venue: string, guests = "1
   await page.getByRole("button", { name: "Save submission", exact: true }).click()
 }
 
-test("the public homepage works at mobile width with reduced motion", async ({ page }) => {
+test("the public homepage works at mobile width with reduced motion", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto("/")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Two families\.\s*One wedding\./)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
-  const couple = page.getByRole("img", { name: /Illustrated bride/ })
-  await expect(couple).toHaveAttribute("src", "/mandap-art/couple.png")
-  await expect.poll(() => couple.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(896)
-  await expect(page.locator(".hero-copy")).toHaveCSS("animation-name", "none")
+  const couple = page.getByRole("img", { name: /couple holding hands/ })
+  await expect(couple).toHaveAttribute("src", "/wedding-table.webp")
+  await expect.poll(() => couple.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(600)
+  await expect(page.locator(".hero-copy h1 span").first()).toHaveCSS("animation-name", "none")
   await expect(page.getByRole("link", { name: "Start a wedding plan" }).first()).toBeInViewport()
+  await page.screenshot({ path: testInfo.outputPath("home-mobile.png") })
   const steps = page.getByRole("region", { name: "How it works" })
   await expect(steps.getByRole("listitem")).toHaveCount(3)
   await expect(steps.getByText(/Each family enters its maximum contribution/)).toBeVisible()
   await page.getByRole("button", { name: /See the revised plan/ }).click()
   await expect(page.getByText(/Both accepted/)).toBeVisible()
   await page.getByRole("button", { name: /Compare with round 1/ }).click()
-  await expect(page.getByText(/Siddhi requested/)).toBeVisible()
+  await expect(page.getByText("₹50,000 over budget")).toBeVisible()
+  await page.getByRole("slider").press("Home")
+  await expect(page.getByText("₹90,000 under budget")).toBeVisible()
   await page.getByText("Who can see our budget?", { exact: true }).click()
   await expect(page.getByText(/Before both submissions are saved, only your side/)).toBeVisible()
   await page.getByRole("link", { name: "Start a wedding plan" }).first().click()
@@ -73,7 +76,7 @@ test("the public homepage works at mobile width with reduced motion", async ({ p
   await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible()
 })
 
-test("the desktop homepage loads the illustration and keeps route assets separate", async ({ page, context }) => {
+test("the desktop homepage loads the wedding photograph and keeps route assets separate", async ({ page, context }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const assets = new Set<string>()
   page.on("request", request => assets.add(new URL(request.url()).pathname))
@@ -81,13 +84,19 @@ test("the desktop homepage loads the illustration and keeps route assets separat
   const appAsset = /^\/(?:assets\/(?:app|workspace)-[^/]+\.(?:js|css)|src\/(?:app|workspace)\.tsx)$/
 
   await page.goto("/")
-  const couple = page.getByRole("img", { name: /Illustrated bride/ })
-  await expect(couple).toHaveAttribute("src", "/mandap-art/couple.png")
-  await expect.poll(() => couple.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(896)
-  expect([...assets].some(path => path.endsWith(".webp"))).toBe(false)
+  const couple = page.getByRole("img", { name: /couple holding hands/ })
+  await expect(couple).toHaveAttribute("src", "/wedding-table.webp")
+  await expect.poll(() => couple.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(600)
+  expect(assets.has("/wedding-table.webp")).toBe(true)
   expect([...assets].some(path => homeAsset.test(path))).toBe(true)
   expect([...assets].some(path => appAsset.test(path))).toBe(false)
 
+  await expect(page.locator(".hero-actions")).toHaveCSS("opacity", "1")
+  await page.screenshot({ path: testInfo.outputPath("home-desktop.png") })
+  await page.getByRole("link", { name: "Try a sample" }).click()
+  await expect(page.getByRole("slider")).toBeInViewport()
+  await expect(page.locator(".estimate")).toHaveCSS("opacity", "1")
+  await page.screenshot({ path: testInfo.outputPath("home-example.png") })
   const workspace = await context.newPage()
   const workspaceAssets = new Set<string>()
   workspace.on("request", request => workspaceAssets.add(new URL(request.url()).pathname))

@@ -2,7 +2,7 @@ import { ArrowDown, ArrowRight, LockKeyhole, Plus } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
 import { Brand } from "./brand"
-import { familyPortrait, Flower, portraits, WeddingAvatar, WeddingScene, type Portrait } from "./wedding-art"
+import { familyPortrait, portraits, WeddingAvatar, type Portrait } from "./wedding-art"
 import "./home.css"
 
 const steps = [
@@ -20,22 +20,38 @@ const questions = [
   ["What if the two sides can’t agree?", "Either family can ask the mediator for another proposal. Samjhauta saves the differences after four rounds if you haven't agreed."],
 ]
 
+const price = (paise: number) => "₹" + (paise / 100).toLocaleString("en-IN")
+
 function Example() {
-  const [second, setSecond] = useState(false)
-  return <section className="example" aria-label="Example wedding negotiation">
-    <div className="sample-head"><span>Sample plan</span><span>Round {second ? 2 : 1} / 4</span></div>
-    <h2>Pranav &amp; Siddhi</h2>
-    <div key={String(second)} aria-live="polite" className="sample-body">
-      <p>Mumbai · {second ? 120 : 150} guests · Wedding &amp; reception</p>
-      <strong>{second ? "₹6,00,000" : "₹7,50,000"}</strong>
-      <div className="split-line" />
-      <div className="sample-split">
-        <span>Pranav’s share<b>{second ? "₹2,40,000" : "₹3,00,000"}</b></span>
-        <span>Siddhi’s share<b>{second ? "₹3,60,000" : "₹4,50,000"}</b></span>
-      </div>
-      <p>{second ? "Both accepted · 30 fewer guests brought the estimate down by ₹1,50,000." : "Siddhi requested a smaller gathering to keep the total within ₹6 lakh."}</p>
+  const [guests, setGuests] = useState(150)
+  const [revised, setRevised] = useState(false)
+  const total = 30_000_000 + guests * 200_000
+  const margin = 55_000_000 - total
+  const second = guests === 120 && revised
+  return <section className="example home-width" id="example" aria-labelledby="sample-title">
+    <div data-reveal>
+      <p className="kicker">Try a sample plan</p>
+      <h2 id="sample-title">What if we invite <em>fewer guests?</em></h2>
+      <p>Meera and Arjun want a Mumbai wedding and reception for ₹5,50,000. Their first proposal goes over budget.</p>
+      <p>Move the slider to see how the guest list changes each family’s share.</p>
+      <label htmlFor="guests">Guest count <strong>{guests}</strong></label>
+      <input id="guests" type="range" min="80" max="200" step="5" value={guests}
+        onChange={event => { setGuests(event.target.valueAsNumber); setRevised(false) }} />
+      <div className="sample-scale"><span>80</span><span>200</span></div>
     </div>
-    <button onClick={() => setSecond(!second)}>{second ? "← Compare with round 1" : "See the revised plan →"}</button>
+    <div className="estimate" data-reveal>
+      <div className="sample-head"><span>Meera &amp; Arjun</span><span>{second ? "Round 2" : guests === 150 ? "Round 1" : "Your estimate"}</span></div>
+      <p>Estimated total</p>
+      <output htmlFor="guests">{price(total)}</output>
+      <div className="cost-track"><div style={{width: Math.min(100, total / 700_000) + "%"}} /><i /></div>
+      <p className="sample-margin">{margin === 0 ? "Exactly on budget" : price(Math.abs(margin)) + (margin < 0 ? " over budget" : " under budget")}</p>
+      <div className="sample-split">
+        <span>Meera’s family · 60%<b>{price(total * 3 / 5)}</b></span>
+        <span>Arjun’s family · 40%<b>{price(total * 2 / 5)}</b></span>
+      </div>
+      <p key={String(second)} className="sample-note" aria-live="polite">{second ? "Both accepted the 120-guest plan. The final estimate is ₹60,000 lower." : "Example costs include ₹3 lakh in fixed expenses and ₹2,000 per guest."}</p>
+      <button onClick={() => { setRevised(!second); setGuests(second ? 150 : 120) }}>{second ? "← Compare with round 1" : "See the revised plan →"}</button>
+    </div>
   </section>
 }
 
@@ -80,6 +96,7 @@ export default function Home() {
       <div className="home-width home-nav">
         <Brand />
         <nav aria-label="Main navigation">
+          <a className="home-nav-extra" href="#example">Sample plan</a>
           <a className="home-nav-extra" href="#how">How it works</a>
           <a className="home-nav-extra" href="#questions">Questions</a>
           {session ? <a className="home-profile" href="/profile" aria-label="Your profile"><WeddingAvatar portrait={portrait} size={44} /></a>
@@ -87,64 +104,58 @@ export default function Home() {
         </nav>
       </div>
     </header>
-    <main id="main" className="home-width home-frame">
-
+    <main id="main">
       <section className="home-hero" aria-labelledby="home-title">
-        <div className="hero-copy">
-          <h1 id="home-title">Two families.<br /><span>One wedding.</span></h1>
-          <p className="hero-description">Compare two families’ priorities, see what each would pay and agree on a wedding plan in up to four rounds.</p>
+        <picture>
+          <source media="(max-width: 640px)" srcSet="/wedding-table-small.webp" />
+          <img src="/wedding-table.webp" alt="A couple holding hands beside marigolds and wedding silks" fetchPriority="high" />
+        </picture>
+        <div className="home-width hero-copy">
+          <h1 id="home-title"><span>Two families.</span> <span><em>One wedding.</em></span></h1>
+          <p className="hero-description">Bring both families’ budgets, guest lists and wedding traditions into a plan you can agree on together.</p>
           <div className="hero-actions">
             <a className="home-cta" href={session ? "/app" : "/signup"}>{session ? "Open your plans" : "Start a wedding plan"} <ArrowRight size={19} aria-hidden="true" /></a>
-            <a className="hero-link" href="#how">How it works <ArrowDown size={16} aria-hidden="true" /></a>
-          </div>
-          <div className="hero-privacy-row">
-            <p className="hero-privacy"><LockKeyhole size={17} aria-hidden="true" /> Your details stay private until both sides submit.</p>
+            <a className="hero-link" href="#example">Try a sample <ArrowDown size={17} aria-hidden="true" /></a>
           </div>
         </div>
-        <Example />
-      </section>
-
-      <section className="home-together" aria-labelledby="together-title">
-        <WeddingScene className="hero-art" />
-        <div>
-          <h2 id="together-title">Two yeses, one plan.</h2>
-          <p>Review the venue, guest count and full cost together. If either family wants a change, compare another proposal. Only the round you both accept becomes your plan.</p>
+        <div className="home-width hero-foot">
+          <p><LockKeyhole size={15} aria-hidden="true" /> Private until both families submit</p>
+          <a href="#how">How it works <span aria-hidden="true" /></a>
         </div>
       </section>
-
+      <Example />
       <section id="how" className="home-process" aria-labelledby="how-title">
-        <div className="process-intro" data-reveal>
-          <div>
-            <h2 id="how-title">How it works</h2>
-            <p>From a private invitation to a plan both families can review.</p>
+        <div className="home-width process-layout">
+          <div className="process-image" data-reveal>
+            <img src="/planning-table.webp" width={1152} height={864} alt="Two notebooks and tea set out for a family planning conversation" loading="lazy" />
           </div>
-          <img src="/mandap-art/notebooks.jpg" width={1200} height={896} alt="" loading="lazy" />
+          <div>
+            <p className="kicker">From invitation to agreement</p>
+            <h2 id="how-title">How it works</h2>
+            <ol className="process-list" role="list">
+              {steps.map(({ title, text }, index) => <li key={title} data-reveal>
+                <span aria-hidden="true">0{index + 1}</span>
+                <div><h3>{title}</h3><p>{text}</p></div>
+              </li>)}
+            </ol>
+          </div>
         </div>
-        <ol className="process-list" role="list">
-          {steps.map(({ title, text }, index) => <li key={title}>
-            <span className="process-number" aria-hidden="true">{index + 1}</span>
-            <h3>{title}</h3>
-            <p>{text}</p>
-          </li>)}
-        </ol>
       </section>
-
-      <section id="questions" className="home-questions" aria-labelledby="questions-title">
-        <div className="questions-heading">
-          <Flower />
-          <h2 id="questions-title">A few things to know</h2>
-        </div>
+      <section id="questions" className="home-questions home-width" aria-labelledby="questions-title" data-reveal>
+        <div><p className="kicker">Before you start</p><h2 id="questions-title">A few things <em>to know</em></h2></div>
         <div className="question-list">{questions.map(([question, answer]) => <details key={question}>
           <summary>{question}<Plus size={18} aria-hidden="true" /></summary>
           <p>{answer}</p>
         </details>)}</div>
       </section>
-
       <section className="home-end" aria-label="Get started">
-        <h2>Ready to plan together?</h2>
-        <a className="home-cta" href={session ? "/app" : "/signup"}>{session ? "Go to your workspace" : "Start a wedding plan"} <ArrowRight size={19} aria-hidden="true" /></a>
+        <div data-reveal>
+          <h2>One plan. <em>Two yeses.</em></h2>
+          <p>Start with your city. Invite the other family when you’re ready.</p>
+          <a className="home-cta" href={session ? "/app" : "/signup"}>{session ? "Go to your workspace" : "Start a wedding plan"} <ArrowRight size={19} aria-hidden="true" /></a>
+        </div>
       </section>
-      <footer className="home-footer"><Brand />{session ? <a href="/app">Your plans</a> : session === null && <a href="/signin">Sign in</a>}</footer>
     </main>
+    <footer className="home-footer home-width"><Brand /><a href="#main">Back to top ↑</a></footer>
   </div>
 }
