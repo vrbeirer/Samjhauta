@@ -161,64 +161,15 @@ function render(time){
     box(0,0,1900,720,0,gold);box(26,0,1900,720,0,wine);c.restore()
   }
 }
-// Original 96 BPM arrangement. Sixteen subdivisions per bar.
-const rate=44100,samples=new Float32Array(rate*30)
-let seed=721
-function voice(at,key,len,vol,type){
-  const hz=440*2**((key-69)/12)
-  let phase=0,noise=0
-  for(let j=0;j<len*rate;j++){
-    const k=Math.round(at*rate)+j,t=j/rate,u=t/len
-    if(k>=samples.length)break
-    seed=(Math.imul(1664525,seed)+1013904223)>>>0
-    noise=.46*noise+.54*(seed/2147483648-1)
-    const drum=type==="bassDrum"||type==="tabla"
-    phase+=6.283185*hz/rate*(drum?1+1.6*Math.exp(-t*36):1+.004*Math.sin(t*32)-.078*Math.exp(-t*46))
-    const a=phase,s=Math.sin
-    let y=s(a),env=Math.min(1,t*170)*Math.exp(-4*u)
-    if(type==="reed"){
-      y=s(a+.47*s(a))+.18*s(2*a)+.032*noise
-      env=Math.min(1,t*19)*Math.min(1,(1-u)*3)
-    }else if(type==="strings"){
-      y=(s(a)+s(a*1.004)+.35*s(2*a))*.55
-      env=Math.sin(Math.PI*u)**.7
-    }else if(type==="pluck"){
-      y=s(a+1.9*Math.exp(-t*6)*s(2*a))+.26*s(a*3.01)+.16*s(4*a)
-    }else if(type==="hat"){y=noise;env=Math.exp(-5*u)}
-    else if(drum)y+=.34*noise*Math.exp(-80*t)+.35*s(2.51*a)
-    samples[k]+=vol*y*env*Math.min(1,(len-t)*100)
-  }
-}
-const melody=[[74,76,81,83,81],[78,76,74,71,69],[71,74,76,78,81],[83,81,78,76,74],[74,76,78,81,83],[86,83,81,78,76],[71,74,76,78,76],[69,71,74,76,81],[81,83,86,88,86],[83,81,78,76,74],[78,81,83,86,81],[78,76,74]]
-for(let bar=0;bar<12;bar++){
-  const start=bar*2.5,root=[38,35,31,33,38,35,31,33,35,31,33,38][bar]
-  const chord=[root+12,root+19,root+(root===35?15:16),root+26]
-  chord.forEach((note,i)=>{
-    voice(start,note,2.49,.064,"strings")
-    voice(start+i*.045,note+12,1.9,.087,"pluck")
-  })
-  melody[bar].forEach((key,i)=>{
-    const at=start+[0,3,6,8,12][i]*.15625
-    voice(at,key,bar===11&&i===2?1.5:.55,.116,bar%3===1||bar===11?"reed":"pluck")
-    voice(at+.3125,key,.63,.032,"pluck")
-  })
-  if(bar===11)continue
-  for(const step of [0,6,10])voice(start+step*.15625,root,.75,.16,"bass")
-  if(bar<1)continue
-  for(const step of [0,6,8,14])voice(start+step*.15625,35,.36,.24,"bassDrum")
-  for(const step of [3,4,7,11,12,15])voice(start+step*.15625,step%2?55:62,.21,.115,"tabla")
-  for(let i=0;i<8;i++)voice(start+i*.3125,.1,.094,.073,"hat")
-}
-for(let i=0;i<samples.length;i++){
-  samples[i]=.88*Math.tanh(1.7*(samples[i]+(i>16400?.17*samples[i-16400]:0)))*Math.min(1,(samples.length-i)/26000)
-}
+// Render from the recorded piano notes described in public/tour-music.txt.
+const samples = require("./tour-piano.cjs")
 async function run(){
   wedding=await loadImage("public/wedding-table.webp")
   table=await loadImage("public/planning-table.webp")
   faces=await Promise.all(["dulhan","dulha"].map(n=>loadImage("public/"+n+"-portrait.svg")))
   const audio=join(tmpdir(),"samjhauta-"+process.pid+".f32")
   fs.writeFileSync(audio,Buffer.from(samples.buffer))
-  const proc=spawn(process.env.FFMPEG||"ffmpeg",["-hide_banner","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgba","-s","1280x720","-r","30","-i","pipe:0","-f","f32le","-ar","44100","-ac","1","-i",audio,"-c:v","libx264","-threads","4","-preset","veryfast","-crf","17","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart","public/samjhauta-tour.mp4"],{stdio:["pipe","inherit","inherit"]})
+  const proc=spawn(process.env.FFMPEG||"ffmpeg",["-hide_banner","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgba","-s","1280x720","-r","30","-i","pipe:0","-f","f32le","-ar","44100","-ac","2","-i",audio,"-c:v","libx264","-threads","4","-preset","veryfast","-crf","17","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-metadata","comment="+fs.readFileSync("public/tour-music.txt","utf8"),"public/samjhauta-tour.mp4"],{stdio:["pipe","inherit","inherit"]})
   for(let i=0;i<900;i++){
     render(i/30)
     if(i===110)fs.writeFileSync("public/tour-poster.jpg",canvas.toBuffer("image/jpeg",92))

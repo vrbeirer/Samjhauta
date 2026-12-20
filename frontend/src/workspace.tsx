@@ -425,7 +425,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
           {negotiation.previous_attempt_id && <a className="prior-attempt-link"
             href={`/negotiations/${negotiation.previous_attempt_id}`}>View previous attempt</a>}
         </div>
-        <Button type="button" variant="outline" onClick={refresh} disabled={busy}><RefreshCw className={busy ? "working-icon" : undefined} size={16} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh status"}</Button>
+        <Button type="button" variant="outline" onClick={refresh} disabled={busy}>{busy ? <span className="logo-bloom" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />} {busy ? "Refreshing…" : "Refresh status"}</Button>
       </div>
       {!shared && !submitted && negotiation.other_submitted && <p role="status" className="notice turn-notice"><Check size={16} aria-hidden="true" /> The other family has submitted. It’s your turn.</p>}
       {!shared ?

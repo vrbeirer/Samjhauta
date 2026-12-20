@@ -121,9 +121,7 @@ body:has(.screen-loader) { overflow: hidden; }
 @keyframes unveil { to { opacity:0 } }
 @media (prefers-reduced-motion:no-preference) {
   .logo-bloom::before { animation: bloom 1.55s var(--ease) infinite; transform-origin: 50% 80%; }
-  .screen-loader .logo-bloom::after { content:""; position:absolute; inset:0; border:1px solid var(--gold-foil); border-radius:50%; animation: ripple 1.55s ease-out infinite; }
   @keyframes bloom { 0%,100% {transform:scale(.62,.83);opacity:.5} 45%,70% {transform:scale(1);opacity:1} }
-  @keyframes ripple { from {transform:scale(.55);opacity:0} 30% {opacity:.85} to {transform:scale(1.48);opacity:0} }
 }
 @media (prefers-reduced-motion:reduce) { .screen-loader { animation:none; } }
 #root :where(img,video,input,select,textarea) { max-width:100%; }

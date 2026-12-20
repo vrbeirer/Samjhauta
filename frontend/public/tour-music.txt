@@ -1,0 +1,5 @@
+Samjhauta — Two Yeses. Original piano arrangement.
+Salamander Grand Piano V2 recordings by Alexander Holm, CC BY 3.0.
+https://github.com/Tonejs/audio/tree/master/salamander
+https://creativecommons.org/licenses/by/3.0/
+Individual notes were resampled, arranged, mixed and faded for this film.

@@ -128,7 +128,7 @@ function NegotiationProgress({ progress, reconnecting }: { progress: LiveState; 
 
   return <div className="card stack negotiation-progress">
     <div className="progress-heading">
-      <span className="result-symbol"><span className="logo-bloom working-icon" aria-hidden="true" /></span>
+      <span className="logo-bloom working-icon" aria-hidden="true" />
       <div><h2 aria-live="polite">{title}</h2><p className="muted">{description}</p></div>
     </div>
     {running && !openingResult && <ol className="negotiation-steps" aria-label="Negotiation progress">
@@ -138,7 +138,6 @@ function NegotiationProgress({ progress, reconnecting }: { progress: LiveState; 
       </li>
       <li aria-current={comparing ? "step" : undefined}>Review plans</li>
     </ol>}
-    <div className="loading-track" aria-hidden="true" />
   </div>
 }
 
