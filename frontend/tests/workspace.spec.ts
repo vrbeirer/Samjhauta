@@ -368,7 +368,7 @@ test("two verified families submit privately, watch a live negotiation, and star
 
     const transcript = guest.getByRole("region", { name: "Negotiation transcript" })
     await expect(transcript.getByRole("heading", { name: "Queued for review" })).toBeVisible({ timeout: 10000 })
-    await expect(transcript.locator(".working-icon")).toBeVisible()
+    await expect(transcript.locator(".loading-logo")).toBeVisible()
     const root = new URL("../../", import.meta.url)
     const venv = fileURLToPath(new URL(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python", root))
     const python = process.env.SAMJHAUTA_TEST_PYTHON || (existsSync(venv) ? venv : "python")
@@ -584,13 +584,19 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
 
 test("logo, true black theme and flexible layouts across viewports", async ({ page }) => {
   await page.goto("/signup")
-  await expect(page.locator(".screen-loader .logo-bloom")).toBeVisible()
+  const logo = page.locator(".screen-loader .loading-logo")
+  await expect(logo).toBeVisible()
+  expect(await logo.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("gold-sweep")
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/samjhauta.svg")
   await page.getByRole("button", { name: "Use dark theme" }).click()
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)")
   for (const path of ["/signup", "/"]) {
     await page.goto(path)
     await expect(page.locator("h1")).toBeVisible()
+    expect(await logo.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("gold-sweep")
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    expect(await logo.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("none")
+    await page.emulateMedia({ reducedMotion: "no-preference" })
     await expect(page.locator(".screen-loader")).toHaveCount(0)
     for (const [width, height] of [[320, 640], [360, 800], [844, 390], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]]) {
       await page.setViewportSize({ width, height })

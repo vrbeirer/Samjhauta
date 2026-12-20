@@ -5,7 +5,7 @@ import { SubmissionForm, SubmissionSummary } from "./submission"
 import { Transcript } from "./transcript"
 import { WeddingNegotiation } from "./wedding-negotiation"
 import { Button, ErrorMessage, Input } from "./ui"
-import { WeddingAvatar, WeddingStatus, familyPortrait } from "./wedding-art"
+import { LoadingLogo, WeddingAvatar, WeddingStatus, familyPortrait } from "./wedding-art"
 
 function needsYou(item: Summary) {
   return (item.state === "CREATED" && !item.submitted) ||
@@ -143,7 +143,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
             </a>
           </li>)}
         </ol>}
-        {cursor && !error && <Button type="button" variant="outline" disabled={loading} onClick={() => void load(cursor)}>Load more</Button>}
+        {cursor && !error && <Button type="button" variant="outline" disabled={loading} onClick={() => void load(cursor)}>{loading && <LoadingLogo />}Load more</Button>}
       </section>
       {!historyOnly && <form className="card stack" onSubmit={create}>
         <div className="section-heading"><Plus size={21} aria-hidden="true" /><h2>Start a wedding plan</h2></div>
@@ -237,7 +237,7 @@ function Invitation({ token, id, side, refreshVersion }: { token: string; id: st
       {confirm && <div className="notice stack">
         <p>Revoke this invitation? The other family will no longer be able to use this link.</p>
         <div className="button-row">
-          <Button type="button" disabled={busy} onClick={revoke}>{busy ? "Revoking…" : "Confirm revoke"}</Button>
+          <Button type="button" disabled={busy} onClick={revoke}>{busy && <LoadingLogo />}{busy ? "Revoking…" : "Confirm revoke"}</Button>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirm(false)}>Keep link</Button>
         </div>
       </div>}
@@ -322,6 +322,7 @@ function NegotiationDataActions({ negotiation, token, onDeleted, onUnavailable }
         <Button ref={confirmation} type="button" variant="outline" disabled={busy} onClick={() => setAction(null)}>Cancel</Button>
         <Button type="button" variant={action === "delete" ? "outline" : "default"} className={action === "delete" ? "delete-action" : undefined}
           disabled={busy} onClick={() => void confirm()}>
+          {busy && <LoadingLogo />}
           {action === "export" ? (busy ? "Preparing PDF…" : "Download PDF") : (busy ? "Deleting…" : "Confirm deletion")}
         </Button>
       </div>
@@ -425,7 +426,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
           {negotiation.previous_attempt_id && <a className="prior-attempt-link"
             href={`/negotiations/${negotiation.previous_attempt_id}`}>View previous attempt</a>}
         </div>
-        <Button type="button" variant="outline" onClick={refresh} disabled={busy}>{busy ? <span className="logo-bloom" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />} {busy ? "Refreshing…" : "Refresh status"}</Button>
+        <Button type="button" variant="outline" onClick={refresh} disabled={busy}>{busy ? <LoadingLogo /> : <RefreshCw size={16} aria-hidden="true" />} {busy ? "Refreshing…" : "Refresh status"}</Button>
       </div>
       {!shared && !submitted && negotiation.other_submitted && <p role="status" className="notice turn-notice"><Check size={16} aria-hidden="true" /> The other family has submitted. It’s your turn.</p>}
       {!shared ?
@@ -498,7 +499,7 @@ export function JoinView({ inviteToken, invitation, token, email, displayName, o
         } finally {
           setBusy(false)
         }
-      }}>{busy ? "Joining…" : "Accept invitation"} <ArrowRight size={16} aria-hidden="true" /></Button>}
+      }}>{busy ? "Joining…" : "Accept invitation"} {busy ? <LoadingLogo /> : <ArrowRight size={16} aria-hidden="true" />}</Button>}
       <Button type="button" variant="outline" disabled={busy} onClick={onDismiss}>Your wedding plans</Button>
     </div>
   </section>

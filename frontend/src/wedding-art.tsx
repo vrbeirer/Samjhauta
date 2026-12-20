@@ -52,8 +52,12 @@ export function MandapCrown() {
   </svg>
 }
 
+export function LoadingLogo() {
+  return <span className="loading-logo" aria-hidden="true" />
+}
+
 export function WeddingStatus({ label }: { label: string }) {
   return <div className="wedding-status" role="status">
-    <div className="workspace-loading-label"><span className="logo-bloom" aria-hidden="true" /><span>{label}…</span></div>
+    <div className="workspace-loading-label"><LoadingLogo /><span>{label}…</span></div>
   </div>
 }

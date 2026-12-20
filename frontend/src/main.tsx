@@ -6,7 +6,7 @@ import "@fontsource/poppins/latin-400.css"
 import "@fontsource/poppins/latin-500.css"
 import "@fontsource/poppins/latin-600.css"
 import "./mandap.css"
-import { WeddingStatus } from "./wedding-art"
+import { LoadingLogo, WeddingStatus } from "./wedding-art"
 
 document.documentElement.dataset.theme = localStorage.getItem("samjhauta.theme") === "dark" ? "dark" : "light"
 
@@ -38,7 +38,7 @@ function ScreenLoader() {
     }
   }, [])
   return visit ? <div key={visit} className="screen-loader" aria-live="polite">
-    <span className="logo-bloom" aria-hidden="true" />Samjhauta.
+    <LoadingLogo />Samjhauta.
   </div> : null
 }
 

@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Check, LockKeyhole } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { sideName, type InvitePreview } from "./api"
 import { Button, ErrorMessage, Input } from "./ui"
-import { Flower, WeddingScene } from "./wedding-art"
+import { LoadingLogo, Flower, WeddingScene } from "./wedding-art"
 
 type Mode = "signin" | "signup" | "verify" | "recover" | "recover-code" | "reset"
 export const resetKey = "samjhauta.password-recovery"
@@ -231,7 +231,7 @@ export function AuthView({ client, invited, invitation, session, onReset, onSign
           <ErrorMessage error={error} />
           {notice && <AuthSuccess>{notice}</AuthSuccess>}
           <Button type="submit" disabled={busy || (mode === "reset" && !session)}>
-            {busy ? "Please wait…" : actions[mode]} <ArrowRight size={16} aria-hidden="true" />
+            {busy ? "Please wait…" : actions[mode]} {busy ? <LoadingLogo /> : <ArrowRight size={16} aria-hidden="true" />}
           </Button>
         </form>
         {mode !== "reset" && <div className="auth-links">

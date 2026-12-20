@@ -3,7 +3,7 @@ import { ChevronDown, LogOut, Settings, UserRound, LayoutDashboard } from "lucid
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { Session } from "@supabase/supabase-js"
 import type { Side } from "./api"
-import { portraits, WeddingAvatar, type Portrait } from "./wedding-art"
+import { LoadingLogo, portraits, WeddingAvatar, type Portrait } from "./wedding-art"
 import "./account.css"
 
 export function readProfile(session: Session) {
@@ -63,7 +63,7 @@ export function AccountMenu({ session, onSignOut, children }: {
         setBusy(true)
         setError(false)
         try { await onSignOut() } catch { setError(true) } finally { setBusy(false) }
-      }}><LogOut size={17} />{busy ? "Signing out…" : "Sign out"}</button>
+      }}>{busy ? <LoadingLogo /> : <LogOut size={17} />}{busy ? "Signing out…" : "Sign out"}</button>
       {error && <p role="alert">Couldn’t sign out. Please try again.</p>}
     </div>
   </div>

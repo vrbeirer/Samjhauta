@@ -1,5 +1,5 @@
 import { notifySaved } from "./save-notice"
-import { familyPortrait, WeddingAvatar } from "./wedding-art"
+import { LoadingLogo, familyPortrait, WeddingAvatar } from "./wedding-art"
 import { CalendarDays, IndianRupee, LockKeyhole, MapPin, UsersRound } from "lucide-react"
 import { useRef, useState, type FormEvent } from "react"
 import { ApiError, api, message, paiseFromRupees, rupees, weddingFunctions, type Negotiation, type Submission, type SubmissionInput, type WeddingFunction, type WeddingPreferences } from "./api"
@@ -159,7 +159,7 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft, 
     <div className="form-actions">
       <ErrorMessage error={error} />
       {!onRevision && negotiation.other_submitted && <p className="notice">The other family has submitted. Saving now shares both sets of answers and starts the comparison.</p>}
-      <Button type="submit" disabled={busy}>{busy ? "Saving…" : onRevision ? "Send revised terms" : saved ? "Save changes" : "Save submission"}</Button>
+      <Button type="submit" disabled={busy}>{busy && <LoadingLogo />}{busy ? "Saving…" : onRevision ? "Send revised terms" : saved ? "Save changes" : "Save submission"}</Button>
       {!onRevision && <p className="muted"><LockKeyhole size={15} aria-hidden="true" /> Your answers are private until both families submit. Only the two linked accounts can access the plan. This planning aid does not create a binding agreement.</p>}
     </div>
   </form>
