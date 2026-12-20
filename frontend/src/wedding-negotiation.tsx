@@ -316,7 +316,7 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
     </section> : (!latest || waitingForCounter) && !loadError && <section className="card stack">
       <RoundTrack current={next} />
       <h2>Round {next} · Preparing a plan for {participantName(negotiation, "dulha")} and {participantName(negotiation, "dulhan")}</h2>
-      <WeddingStatus label={execution?.status === "queued" ? "Proposal queued" : waitingForCounter ? "Comparing a counterproposal" : "Comparing both families’ terms"} />
+      <WeddingStatus label={execution?.status === "queued" ? "Proposal queued" : waitingForCounter ? "Comparing a counterproposal" : "Comparing terms"} />
       <p className="caption">Both submissions are saved. This page updates when the next proposal is ready.</p>
     </section>}
     {latest && preview && <RoundIntro round={latest} negotiation={negotiation} reveal={reveal} />}

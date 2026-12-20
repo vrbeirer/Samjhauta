@@ -120,7 +120,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
     <div className={historyOnly ? "stack" : "workspace-grid"}>
       <section className="card stack">
         <div className="section-heading"><Handshake size={21} aria-hidden="true" /><h2>Wedding plans</h2></div>
-        {loading && !items.length && <><WeddingStatus label="Opening your negotiations" /><p className="caption">After a period of inactivity the service can take about a minute to wake up.</p></>}
+        {loading && !items.length && <WeddingStatus label="Loading plans" />}
         <ErrorMessage error={error} />
         {error && <div className="empty-state"><WeddingAvatar portrait={familyPortrait[preferredSide || "dulhan"]} size={64} /><Button type="button" variant="outline" onClick={() => void load(items.length ? cursor : null)}>Try again</Button></div>}
         {!loading && !error && items.length === 0 && <div className="empty-state">
@@ -412,7 +412,7 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
     <ErrorMessage error={error} />
     {!negotiation && (error
       ? <Button type="button" variant="outline" onClick={refresh} disabled={busy}>Try again</Button>
-      : <><WeddingStatus label="Opening this negotiation" /><p className="caption">After a period of inactivity the service can take about a minute to wake up.</p></>)}
+      : <WeddingStatus label="Loading plan" />)}
     {negotiation && <>
       <div className={`page-heading detail-heading${shared ? " shared-heading" : ""}`}>
         <div>

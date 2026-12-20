@@ -58,6 +58,6 @@ export function LoadingLogo() {
 
 export function WeddingStatus({ label }: { label: string }) {
   return <div className="wedding-status" role="status">
-    <div className="workspace-loading-label"><LoadingLogo /><span>{label}…</span></div>
+    <LoadingLogo /><span>{label}…</span>
   </div>
 }

@@ -64,7 +64,6 @@ test("the public homepage works at mobile width with reduced motion", async ({ p
   await expect.poll(() => couple.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(600)
   await expect(page.locator(".hero-copy h1 span").first()).toHaveCSS("animation-name", "none")
   await expect(page.getByRole("link", { name: "Start a wedding plan" }).first()).toBeInViewport()
-  await expect(page.locator(".screen-loader")).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("home-mobile.png") })
   const steps = page.getByRole("region", { name: "How it works" })
   await expect(steps.getByRole("listitem")).toHaveCount(3)
@@ -103,12 +102,10 @@ test("the desktop homepage loads the wedding photograph and keeps route assets s
   expect([...assets].some(path => appAsset.test(path))).toBe(false)
 
   await expect(page.locator(".hero-actions")).toHaveCSS("opacity", "1")
-  await expect(page.locator(".screen-loader")).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("home-desktop.png") })
   await page.getByRole("link", { name: "Try a sample" }).click()
   await expect(page.getByRole("slider")).toBeInViewport()
   await expect(page.locator(".estimate")).toHaveCSS("opacity", "1")
-  await expect(page.locator(".screen-loader")).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("home-example.png") })
   const workspace = await context.newPage()
   const workspaceAssets = new Set<string>()
@@ -227,10 +224,15 @@ test("a paused legacy run resumes and describes a hall-only result honestly", as
   })
   const status = { state: "VENDOR_GROUNDING", run_retryable: true, run_budget_exhausted: false, round_number: null }
   const execution = { status: "stuck", can_resume: true }
-  await page.route(root, route => route.fulfill({ json: {
-    ...status, execution, id, city: "Bengaluru", side: "dulha", previous_attempt_id: null,
-    submissions: [],
-  } }))
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route(root, async route => {
+    await pending
+    return route.fulfill({ json: {
+      ...status, execution, id, city: "Bengaluru", side: "dulha", previous_attempt_id: null,
+      submissions: [],
+    } })
+  })
   await page.route(root + "/snapshot", route => route.fulfill({ json: {
     progress: { ...status, run_retryable: !resumed, execution: resumed ? { status: "queued", can_resume: false } : execution },
     rounds: [], outcome: null,
@@ -255,6 +257,14 @@ test("a paused legacy run resumes and describes a hall-only result honestly", as
     }) + "\n\n",
   }))
   await page.goto("/negotiations/" + id + "/shared")
+  const line = page.getByRole("status").filter({ hasText: "Loading plan…" })
+  await expect(line).toBeVisible()
+  const logo = line.locator(".loading-logo")
+  expect(await logo.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("gold-sweep")
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  expect(await logo.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("none")
+  release()
+  await expect(line).toHaveCount(0)
   await expect(page.getByRole("heading", { name: "Negotiation paused" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
   await page.getByRole("button", { name: "Resume negotiation" }).click()
@@ -584,19 +594,12 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
 
 test("logo, true black theme and flexible layouts across viewports", async ({ page }) => {
   await page.goto("/signup")
-  const logo = page.locator(".screen-loader .loading-logo")
-  await expect(logo).toBeVisible()
-  expect(await logo.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("gold-sweep")
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/samjhauta.svg")
   await page.getByRole("button", { name: "Use dark theme" }).click()
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)")
   for (const path of ["/signup", "/"]) {
     await page.goto(path)
     await expect(page.locator("h1")).toBeVisible()
-    expect(await logo.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("gold-sweep")
-    await page.emulateMedia({ reducedMotion: "reduce" })
-    expect(await logo.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("none")
-    await page.emulateMedia({ reducedMotion: "no-preference" })
     await expect(page.locator(".screen-loader")).toHaveCount(0)
     for (const [width, height] of [[320, 640], [360, 800], [844, 390], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]]) {
       await page.setViewportSize({ width, height })

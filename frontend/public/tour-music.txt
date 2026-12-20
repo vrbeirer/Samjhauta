@@ -1,4 +1,4 @@
-Samjhauta — Two Yeses. Original piano arrangement.
+Samjhauta — Two Yeses. Original piano and percussion arrangement, 144 BPM.
 Salamander Grand Piano V2 recordings by Alexander Holm, CC BY 3.0.
 https://github.com/Tonejs/audio/tree/master/salamander
 https://creativecommons.org/licenses/by/3.0/

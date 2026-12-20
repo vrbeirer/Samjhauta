@@ -26,19 +26,16 @@
   border: 1px solid var(--gold-foil);
   border-radius: 50%;
 }
-.initial-loading { padding: 64px 16px; }
+.initial-loading { display: grid; place-items: center; min-height: 100svh; }
+.initial-loading .loading-logo { width: 56px; height: 56px; }
 .wedding-status {
-  display: grid;
-  gap: 16px;
-  width: min(100%, 28rem);
-  box-sizing: border-box;
-  margin-inline: auto;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-block: 12px;
+  font-size: .875rem;
   color: var(--muted);
 }
-.workspace-loading-label { display: flex; align-items: center; gap: 12px; }
-.workspace-loading-label svg { flex: none; width: 24px; color: var(--accent); }
+.wedding-status .loading-logo { width: 24px; height: 24px; }
 .workspace-motif { width: 28px; color: var(--accent); }

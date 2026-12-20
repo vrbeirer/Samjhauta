@@ -42,7 +42,6 @@ export default function App() {
       if (replace) history.replaceState(null, "", next)
       else history.pushState(null, "", next)
     }
-    window.dispatchEvent(new Event("samjhauta:navigate"))
     setPath(next)
     window.scrollTo(0, 0)
   }, [])
@@ -87,7 +86,7 @@ export default function App() {
 
   useEffect(() => {
     if (!signedIn) return
-    const timer = window.setTimeout(() => setSignedIn(false), 6200)
+    const timer = window.setTimeout(() => setSignedIn(false), 3500)
     return () => window.clearTimeout(timer)
   }, [signedIn])
 
@@ -155,7 +154,7 @@ export default function App() {
         <Flower className="workspace-motif" /><h1>Samjhauta is unavailable</h1><p className="muted">Please try signing in again shortly.</p>
       </section> : session === undefined ?
         <WeddingStatus label="Loading your workspace" /> :
-        !session || reset ? <AuthView client={client} invited={join} invitation={invitation} session={session} onReset={setRecovery} onSignedIn={() => { window.dispatchEvent(new Event("samjhauta:screen")); setSignedIn(true) }} callbackError={authProblem} startWithSignup={path === "/signup"} /> :
+        !session || reset ? <AuthView client={client} invited={join} invitation={invitation} session={session} onReset={setRecovery} onSignedIn={() => setSignedIn(true)} callbackError={authProblem} startWithSignup={path === "/signup"} /> :
           <div key={session.user.id}>
             <ErrorMessage error={authProblem} />
             {(signedIn || joinedSide) && <div className="auth-toast"><AuthSuccess>{joinedSide ? "You joined the negotiation." : "Signed in successfully."}</AuthSuccess></div>}

@@ -109,13 +109,6 @@ body {
 :root[data-theme="dark"] .marketing .home-cta { background:#fff; color:#000; }
 :root[data-theme="dark"] .marketing :is(.example,.process-list,.question-list) p { color:#ddd; }
 :root[data-theme="dark"] .marketing .home-footer { color:white; }
-body:has(.screen-loader) { overflow: hidden; }
-.screen-loader, .initial-loading {
-  position: fixed; inset: 0; display: grid; place-content: center; justify-items: center;
-  background: var(--canvas); color: var(--primary); z-index: 9000;
-}
-.screen-loader { animation: unveil .32s 2.88s ease both; font: 600 clamp(2rem,6vw,3rem) var(--display); letter-spacing:-.05em; }
-.screen-loader .loading-logo { width: 104px; height: 104px; }
 .loading-logo {
   display: inline-block;
   flex: none;
@@ -128,7 +121,6 @@ body:has(.screen-loader) { overflow: hidden; }
   mask: url("/samjhauta.svg") center / contain no-repeat;
 }
 button .loading-logo { width: 1.25em; height: 1.25em; color: inherit; }
-@keyframes unveil { to { opacity:0 } }
 @media (prefers-reduced-motion: no-preference) {
   .loading-logo::before {
     content: "";
@@ -143,7 +135,6 @@ button .loading-logo { width: 1.25em; height: 1.25em; color: inherit; }
     86%, 100% { transform: translate3d(110%, 0, 0); }
   }
 }
-@media (prefers-reduced-motion:reduce) { .screen-loader { animation:none; } }
 #root :where(img,video,input,select,textarea) { max-width:100%; }
 #root :where(h1,h2,h3,p,button,a,summary,strong) { overflow-wrap:anywhere; }
 @media (max-width: 48rem) {
@@ -151,7 +142,6 @@ button .loading-logo { width: 1.25em; height: 1.25em; color: inherit; }
   .account .account-options { max-height: min(75svh, calc(100dvh - 90px)); }
 }
 
-body:has(.screen-loader) .home-hero * { animation-play-state:paused; }
 @media (max-width: 370px) {
   .marketing .home-width { width:92%; }
   .marketing .home-nav .wordmark { font-size:1.25rem; }
@@ -164,7 +154,6 @@ body:has(.screen-loader) .home-hero * { animation-play-state:paused; }
 }
 @media (orientation:landscape) and (max-height: 450px) {
   .home-hero .hero-copy { padding-top: 100px; }
-  .screen-loader .loading-logo { width: 70px; height: 70px; }
   .agreement-seal { padding: 16px 24px; gap: 4px; }
   .linked-rings span { width: 48px; height: 48px; }
 }
