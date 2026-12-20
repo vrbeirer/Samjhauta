@@ -1,4 +1,4 @@
-import { ArrowDown, Check, CircleAlert, ClipboardList, LoaderCircle } from "lucide-react"
+import { ArrowDown, Check, CircleAlert, ClipboardList } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { api, apiUrl, ApiError, message, rupees, participantName, weddingFunctions, type LiveState, type Negotiation, type Outcome, type Plan, type Round } from "./api"
 import { ProvisionalPlan } from "./provisional-plan"
@@ -128,7 +128,7 @@ function NegotiationProgress({ progress, reconnecting }: { progress: LiveState; 
 
   return <div className="card stack negotiation-progress">
     <div className="progress-heading">
-      <span className="result-symbol"><LoaderCircle className="working-icon" size={24} aria-hidden="true" /></span>
+      <span className="result-symbol"><span className="logo-bloom working-icon" aria-hidden="true" /></span>
       <div><h2 aria-live="polite">{title}</h2><p className="muted">{description}</p></div>
     </div>
     {running && !openingResult && <ol className="negotiation-steps" aria-label="Negotiation progress">
@@ -298,7 +298,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
         {missingPrices && <Button asChild><a href="#planning-summary">See what you can plan <ArrowDown size={16} aria-hidden="true" /></a></Button>}
         {!accepted && <Button type="button" variant={missingPrices ? "outline" : "default"} disabled={actionPending !== null}
           onClick={() => void requestAction("attempts")}>
-          {actionPending === "attempts" && <LoaderCircle className="working-icon" size={16} aria-hidden="true" />}
+          {actionPending === "attempts" && <span className="logo-bloom" aria-hidden="true" />}
           {actionPending === "attempts" ? "Opening a new attempt…" : "Revise your choices"}
         </Button>}
         <a className="transcript-jump" href="#family-submissions">Compare family submissions <ArrowDown size={16} aria-hidden="true" /></a>
@@ -332,7 +332,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
       </div>
       <div className="result-actions">
         {canResume && <Button type="button" variant="outline" disabled={actionPending !== null} onClick={() => void requestAction("start")}>
-          {actionPending === "start" && <LoaderCircle className="working-icon" size={16} aria-hidden="true" />}
+          {actionPending === "start" && <span className="logo-bloom" aria-hidden="true" />}
           {actionPending === "start" ? "Resuming…" : "Resume negotiation"}
         </Button>}
         <a className="transcript-jump" href="#family-submissions">Compare family submissions <ArrowDown size={16} aria-hidden="true" /></a>

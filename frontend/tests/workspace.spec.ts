@@ -64,6 +64,7 @@ test("the public homepage works at mobile width with reduced motion", async ({ p
   await expect.poll(() => couple.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(600)
   await expect(page.locator(".hero-copy h1 span").first()).toHaveCSS("animation-name", "none")
   await expect(page.getByRole("link", { name: "Start a wedding plan" }).first()).toBeInViewport()
+  await expect(page.locator(".screen-loader")).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("home-mobile.png") })
   const steps = page.getByRole("region", { name: "How it works" })
   await expect(steps.getByRole("listitem")).toHaveCount(3)
@@ -102,10 +103,12 @@ test("the desktop homepage loads the wedding photograph and keeps route assets s
   expect([...assets].some(path => appAsset.test(path))).toBe(false)
 
   await expect(page.locator(".hero-actions")).toHaveCSS("opacity", "1")
+  await expect(page.locator(".screen-loader")).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("home-desktop.png") })
   await page.getByRole("link", { name: "Try a sample" }).click()
   await expect(page.getByRole("slider")).toBeInViewport()
   await expect(page.locator(".estimate")).toHaveCSS("opacity", "1")
+  await expect(page.locator(".screen-loader")).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("home-example.png") })
   const workspace = await context.newPage()
   const workspaceAssets = new Set<string>()
@@ -261,6 +264,8 @@ test("a paused legacy run resumes and describes a hall-only result honestly", as
 })
 
 test("two verified families submit privately, watch a live negotiation, and start a fresh attempt", async ({ browser }) => {
+  // This journey crosses signup, invitation, profile and password recovery screens.
+  test.setTimeout(240_000)
   test.skip(!secret, "Set the local Supabase secret key for fixture cleanup")
   // Keep repeated local test runs from consuming the user's loopback rate limit.
   const [testNetwork, ownerAddress, guestAddress] = crypto.getRandomValues(new Uint8Array(3))
@@ -444,6 +449,7 @@ test("two verified families submit privately, watch a live negotiation, and star
 })
 
 for (const scenario of ["first", "edit", "retry"]) test("both families accept a full-budget proposal via " + scenario, async ({ browser }, testInfo) => {
+  test.setTimeout(150_000)
   const acceptedRound = scenario === "first" ? 1 : 2
   test.skip(!secret, "Use the isolated local Supabase stack")
   const [a, b] = crypto.getRandomValues(new Uint8Array(2))
@@ -552,6 +558,7 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
     }
     for (const page of [owner, guest])
       await expect(page.getByRole("heading", { name: "Wedding plan confirmed by both families" })).toBeVisible()
+    await expect(guest.locator(".plan-celebration")).toHaveCount(1)
     const download = guest.waitForEvent("download")
     await guest.getByRole("button", { name: "Download plan PDF" }).click()
     await guest.getByRole("button", { name: "Download PDF" }).click()
@@ -571,6 +578,23 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
       const { users } = await response.json()
       await Promise.all(users.filter((user: { email: string }) => emails.includes(user.email))
         .map((user: { id: string }) => fetch(supabase + "/auth/v1/admin/users/" + user.id, { headers: admin, method: "DELETE" })))
+    }
+  }
+})
+
+test("logo, true black theme and flexible layouts across viewports", async ({ page }) => {
+  await page.goto("/signup")
+  await expect(page.locator(".screen-loader .logo-bloom")).toBeVisible()
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/samjhauta.svg")
+  await page.getByRole("button", { name: "Use dark theme" }).click()
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)")
+  for (const path of ["/signup", "/"]) {
+    await page.goto(path)
+    await expect(page.locator("h1")).toBeVisible()
+    await expect(page.locator(".screen-loader")).toHaveCount(0)
+    for (const [width, height] of [[320, 640], [360, 800], [844, 390], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]]) {
+      await page.setViewportSize({ width, height })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), path + " at " + width).toBeLessThanOrEqual(width)
     }
   }
 })

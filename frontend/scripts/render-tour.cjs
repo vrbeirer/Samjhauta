@@ -26,11 +26,6 @@ function layer(p,x,y,draw,zoom=0){
   const a=ease(p)
   c.save();c.globalAlpha*=a;c.translate(x,y+45*(1-a));c.scale(1-zoom*(1-a),1-zoom*(1-a));draw();c.restore()
 }
-function flower(x,y,r,angle,color){
-  c.save();c.translate(x,y);c.rotate(angle);c.strokeStyle=color;c.lineWidth=2
-  for(let j=0;j<16;j++){c.rotate(Math.PI/8);c.beginPath();c.ellipse(0,r*.53,r*.12,r*.46,0,0,7);c.stroke()}
-  c.restore()
-}
 let faces
 function portrait(i,x,y,r){
   dot(x,y,r+6,gold)
@@ -42,109 +37,184 @@ function tick(x,y,t){
   c.setLineDash([54*clamp(t),100]);c.beginPath();c.moveTo(x-15,y);c.lineTo(x-4,y+11);c.lineTo(x+17,y-12);c.stroke();c.restore()
 }
 const names=["Meera","Arjun"]
+let wedding, table
+const wine="#5a132b", blush="#ffd3ba", black="#1c1016"
+function photo(img,x,y,w,h,z){
+  c.save();c.beginPath();c.rect(x,y,w,h);c.clip()
+  const scale=Math.max(w/img.width,h/img.height)*z
+  const a=img.width*scale,b=img.height*scale
+  c.drawImage(img,x+(w-a)/2,y+(h-b)/2,a,b);c.restore()
+}
+function line(x,y,str,size,color=cream,italic=false){
+  label(str,x,y,size,color,italic?"italic":"normal","Georgia","left")
+}
+function card(x,y,w,h,r=32){
+  c.save();c.shadowColor="#29000e44";c.shadowBlur=42;c.shadowOffsetY=20
+  box(x,y,w,h,r,cream);c.restore()
+}
+function click(x,y,t){
+  layer(t/.3,x+160*(1-ease(t/.8)),y+120*(1-ease(t/.8)),()=>{
+    const u=clamp((t-.8)/.6)
+    c.save();c.globalAlpha*=1-u;dot(0,0,55*u,"#ffb26baa");c.restore()
+    c.scale(1-.27*Math.sin(u*Math.PI),1-.27*Math.sin(u*Math.PI))
+    c.beginPath();c.moveTo(0,0);c.lineTo(12,50);c.lineTo(22,30);c.lineTo(45,26);c.closePath()
+    c.fillStyle=black;c.fill();c.strokeStyle="white";c.lineWidth=3;c.stroke()
+  })
+}
 function render(time){
-  const scene=Math.floor(time/5), t=time%5, dark=scene%2===0
-  const bg=dark?green:cream, ink=dark?cream:green, accent=dark?gold:clay
-  box(0,0,1280,720,0,bg)
-  for(const i of [0,1])flower(i*1280,i?710:10,260,time*.06*(i?1:-1),dark?"#285848":"#efe3cd")
-  label("Samjhauta.",72,57,32,ink,"bold","Georgia","left")
-  for(let i=0;i<6;i++){
-    box(908+i*50,54,41,5,2,dark?"#547365":"#d7cdb9")
-    const p=clamp(time/5-i)
-    if(p) box(908+i*50,54,41*p,5,2,accent)
+  const n=Math.floor(time/5),t=time%5
+  const grad=c.createLinearGradient(0,0,1280,720)
+  grad.addColorStop(0,n===3?"#271020":wine);grad.addColorStop(1,"#180c11")
+  box(0,0,1280,720,0,grad)
+  if(n===0 || n===5){
+    photo(wedding,0,0,1280,720,1.15-time*.004)
+    const shade=c.createLinearGradient(0,0,1280,0)
+    shade.addColorStop(0,"#17050ef7");shade.addColorStop(1,"#30081344")
+    box(0,0,1280,720,0,shade)
   }
-  function title(str){layer(t/.58,640,156,()=>label(str,0,0,64,ink,"normal","Georgia"))}
-  function caption(str){layer((t-.95)/.52,640,621,()=>label(str,0,0,32,ink))}
-  if(scene===0){
-    for(let i=0;i<2;i++)layer((t-i*.16)/.8,640+(i?1:-1)*(145+185*(1-ease(t/1.5))),233,()=>portrait(i,0,0,109),.45)
-    layer((t-.7)/.6,640,233,()=>label("&",0,0,55,gold,"italic","Georgia"))
-    layer((t-.55)/.7,640,444,()=>label("Two families.",0,0,88,cream,"normal","Georgia"))
-    layer((t-1.02)/.7,640,548,()=>label("One wedding.",0,0,95,gold,"italic","Georgia"))
-    layer((t-1.65)/.6,640,651,()=>label("Find a plan both families can say yes to.",0,0,32,cream))
-  } else if(scene===1){
-    title("Start with a private invitation.")
-    for(let i=0;i<2;i++)layer((t-.25-i*.25)/.55,275+i*730,350,()=>{
-      portrait(i,0,0,89);label(names[i],0,135,38,green,"bold")
-    })
-    const p=ease((t-1)/2.4)
-    c.save();c.strokeStyle="#af8c50";c.lineWidth=4;c.setLineDash([8,12]);c.beginPath();c.moveTo(390,350);c.quadraticCurveTo(640,170,890,350);c.stroke();c.restore()
-    layer((t-.64)/.38,420+p*440,337-155*p*(1-p)*2,()=>{
-      c.rotate(.48*(p-.5));box(-62,-42,124,84,10,green)
-      c.beginPath();c.moveTo(-59,-39);c.lineTo(0,5);c.lineTo(59,-39);c.strokeStyle=gold;c.lineWidth=3;c.stroke();dot(0,5,10,gold)
-    })
-    layer((t-2.85)/.4,1067,415,()=>tick(0,0,(t-3)/.45),.6)
-    caption("Share one link. Each family signs in separately.")
-  } else if(scene===2){
-    title("Set your priorities privately.")
-    for(let i=0;i<2;i++)layer((t-.27-i*.23)/.6,370+i*540,382,()=>{
-      box(-238,-144,476,304,24,cream);portrait(i,-162,-76,38)
-      label(names[i],-95,-75,36,green,"bold","Georgia","left")
-      layer((t-.8-i*.2)/.6,0,23,()=>label(i?"₹2,20,000":"₹3,30,000",0,0,50,green,"bold"))
-      layer((t-1.35-i*.2)/.55,0,103,()=>label(i?"110–150 guests":"100–150 guests",0,0,29,green))
-    })
-    caption("Your answers are shared only after both sides save.")
-  } else if(scene===3 || scene===4){
-    const retry=scene===4
-    title(retry?"Round 2. A smaller gathering.":"Round 1. Over budget.")
-    const p=retry?ease((t-.3)/1.7):ease((t-.38)/1.15)
-    const count=retry?150-Math.round(p*30):150
-    const total=300000+count*2000
-    layer((t-.24)/.57,640,271,()=>label("Mumbai   /   "+count+" guests   /   Wedding & reception",0,0,32,ink))
-    layer((t-.37)/.6,640,370,()=>label("₹"+total.toLocaleString("en-IN"),0,0,88,ink,"bold"))
-    box(235,451,810,18,9,dark?"#456b60":"#e2d6bd")
-    const w=810*total/660000*(retry?1:p)
-    if(w>1)box(235,451,w,18,9,retry?gold:clay)
-    box(908,436,4,47,1,ink)
-    label("₹5,50,000 limit",910,516,26,ink)
-    if(retry){
-      for(let i=0;i<2;i++)layer((t-2-i*.44)/.54,414+i*434,618,()=>{
-        tick(-140,0,(t-2.1-i*.44)/.4);label(names[i]+" accepted",37,0,31,cream,"bold")
-      })
-    }else{
-      layer((t-1.5)/.5,640,615,()=>{
-        box(-265,-44,530,88,44,t>3.25?green:clay)
-        label(t>3.25?"Retry requested":"Meera asks to retry",0,0,33,cream,"bold")
-      })
-      if(t>3.2){c.save();c.globalAlpha=1-clamp((t-3.2)/.85);c.strokeStyle=gold;c.lineWidth=6;c.beginPath();c.arc(865,612,95*ease((t-3.2)/.85),0,7);c.stroke();c.restore()}
-    }
-  } else {
-    for(let i=0;i<44;i++){
-      c.save();c.translate((i*127+Math.sin(t*1.8+i)*46)%1280,((i*57+95*t)%850)-90);c.rotate(t+i)
-      box(-5,-9,10,18,5,[gold,"#bd6455","#8ab29b"][i%3]);c.restore()
-    }
-    layer(t/.65,640,269,()=>{
-      c.rotate(-.05);box(-170,-147,340,306,12,"#e4d4b7")
-      c.rotate(.09);box(-165,-151,340,306,12,"white")
-      label("Wedding plan",5,-94,38,green,"bold","Georgia")
-      label("120 guests   ·   ₹5,40,000",5,-32,24,green)
-      box(-112,6,234,10,5,sage);box(-112,6,141,10,5,green)
-      tick(5,82,(t-.55)/.44)
-    },.28)
-    layer((t-.45)/.55,640,513,()=>label("Both families agree.",0,0,67,green,"normal","Georgia"))
-    layer((t-.95)/.5,640,607,()=>label("Download the plan and every round in one PDF.",0,0,32,green))
+  if(n===2) { photo(table,0,0,1280,720,1+t*.02);box(0,0,1280,720,0,"#220914be") }
+  for(let i=0;i<68;i++){
+    const x=(i*719+24*Math.sin(time+i))%1310,y=(i*279+time*(10+i%19))%740
+    dot(x,y,1+i%4,"#ffc48355")
   }
-  if(t>4.62 && scene<5){
-    const p=clamp((t-4.62)/.38)
-    dot(640,360,750*p*p*(3-2*p),dark?cream:green)
+  label("Samjhauta.",75,62,36,cream,"bold","Georgia","left")
+  if(n===0){
+    for(const [i,word] of ["Two families.","One budget.","Two yeses."].entries())
+      layer((t-.28-i*.79)/.66,80,230+i*117,()=>line(0,0,word,105,i===2?gold:cream,i===2))
+    for(let i=0;i<2;i++)layer((t-1.45-i*.4)/.9,950+(i?1:-1)*(68+210*(1-ease((t-1.5)/1.7))),360+Math.sin(t*2+i)*9,()=>{
+      c.rotate((i?1:-1)*.45);c.strokeStyle=gold;c.lineWidth=10;c.beginPath();c.arc(0,0,115,0,Math.PI*2*ease((t-1.5)/1.7));c.stroke()
+    })
+    layer((t-2.85)/.55,80,600,()=>line(0,0,"A wedding plan you agree on together.",37))
+  }else if(n===1){
+    line(75,234,"One link.",88)
+    layer((t-.42)/.6,75,340,()=>line(0,0,"Just for you.",84,gold,true))
+    layer((t-.92)/.55,75,460,()=>line(0,0,"Invite the other family.",38))
+    layer(t/.7,932,356,()=>{
+      c.rotate(.045*Math.sin(t))
+      card(-227,-301,454,602,48)
+      label("Wedding invitation",0,-227,36,wine,"bold","Georgia")
+      portrait(0,-80,-89,75);portrait(1,80,-89,75)
+      label("Meera & Arjun",0,48,45,wine,"normal","Georgia")
+      label("Mumbai",0,105,30,black)
+      box(-170,160,340,82,41,t<2.55?wine:green)
+      label(t<2.55?"Join the plan":"Arjun joined  ✓",0,201,32,cream,"bold")
+    },.42)
+    click(1030,566,t-1.75)
+  }else if(n===2){
+    label("What can each family spend?",640,155,65,cream,"normal","Georgia")
+    for(let i=0;i<2;i++)layer((t-.22-i*.28)/.72,365+550*i,391,()=>{
+      card(-246,-153,492,319)
+      portrait(i,-168,-81,40);line(-103,-80,names[i],39,wine)
+      const v=ease((t-.86-i*.32)/1.65)
+      label("₹"+Math.round((i?220:330)*v*1000).toLocaleString("en-IN"),0,19,61,black,"bold")
+      box(-184,92,368,9,4,"#e7d9c4");box(-184,92,Math.max(1,368*v*(i?.55:.825)),9,4,wine)
+      dot(-184+368*v*(i?.55:.825),96,16,wine)
+      if(t>2.9+i*.47)layer((t-2.9-i*.47)/.45,191,-105,()=>tick(0,0,3*(t-2.9-i*.47)),.8)
+    },.2)
+    layer((t-1.26)/.6,640,624,()=>label("Private until both families save.",0,0,39,cream))
+  }else if(n===3 || n===4){
+    const retry=n===4,p=retry?ease(t/1.85):0,count=150-Math.round(30*p)
+    label("ROUND  0"+(retry?2:1),74,189,31,gold,"bold","Segoe UI","left")
+    line(72,295,retry?"Fewer guests.":"₹50,000",76)
+    layer((t-.55)/.55,72,391,()=>line(0,0,retry?"Within reach.":"over budget.",76,gold,true))
+    layer((t-1.28)/.6,72,523,()=>line(0,0,retry?"Both families say yes.":"Try another option.",39))
+    layer(retry?1:t/.6,920,360,()=>{
+      card(-280,-282,560,564)
+      label("Wedding & reception",0,-214,37,wine,"bold","Georgia")
+      label("Mumbai   ·   "+count+" guests",0,-150,31,black)
+      label("₹"+(300000+count*2000).toLocaleString("en-IN"),0,-55,72,black,"bold")
+      box(-210,15,420,15,7,"#e9dbc8")
+      box(-210,15,420*(300+2*count)/660,15,7,count>125?clay:green)
+      box(138,3,4,40,2,black)
+      label("₹5,50,000 limit",0,78,29,black)
+      if(!retry){
+        box(-199,135,398,87,44,t<2.65?wine:green)
+        label(t<2.65?"Retry round":"Retry requested",0,179,35,cream,"bold")
+        click(124,190,t-1.85)
+      }else for(let i=0;i<2;i++){
+        const a=t-2.1-i*.72
+        layer(a/.5,-113+i*226,179,()=>{
+          portrait(i,-49,0,40);tick(5,0,a*3);label(names[i],-20,69,25,green,"bold")
+        },.5)
+      }
+    },.2)
+  }else{
+    layer(t/.7,970,318,()=>{
+      c.rotate(.08);card(-188,-217,395,450,10);c.rotate(-.17);card(-200,-227,400,454,10)
+      label("Meera & Arjun",0,-157,40,wine,"bold","Georgia")
+      label("Mumbai   ·   120 guests",0,-91,27,black)
+      label("₹5,40,000",0,-18,55,black,"bold")
+      label("Round 2 agreed",0,55,29,green)
+      tick(0,144,(t-.73)*3)
+    },.55)
+    line(70,247,"It’s a",92)
+    layer((t-.38)/.65,70,363,()=>line(0,0,"Samjhauta.",102,gold,true))
+    layer((t-1.3)/.6,72,535,()=>{line(0,0,"Download the plan and every",42);line(0,57,"round in one document.",42)})
+    for(let i=0;i<65;i++){
+      c.save();c.translate((i*719+35*Math.sin(t+i))%1300,((i*73+175*t)%970)-150);c.rotate(i+t*2)
+      box(-4,-10,8,20,4,[gold,blush,"#dd607d"][i%3]);c.restore()
+    }
+  }
+  if(t>4.54 && n<5 && n!==3){
+    const p=(t-4.54)/.46
+    c.save();c.translate(1500-1650*p*p,0);c.transform(1,0,-.32,1,0,0)
+    box(0,0,1900,720,0,gold);box(26,0,1900,720,0,wine);c.restore()
   }
 }
-// Original plucked chords and a soft melodic response, 96 beats per minute.
-const rate=44100
-const samples=new Float32Array(rate*30)
-function note(at,midi,duration,volume){
-  const f=440*2**((midi-69)/12)
-  for(let j=0;j<duration*rate;j++){
-    const t=j/rate, k=Math.floor(at*rate)+j, a=t*f*2*Math.PI
+// Original 96 BPM arrangement. Sixteen subdivisions per bar.
+const rate=44100,samples=new Float32Array(rate*30)
+let seed=721
+function voice(at,key,len,vol,type){
+  const hz=440*2**((key-69)/12)
+  let phase=0,noise=0
+  for(let j=0;j<len*rate;j++){
+    const k=Math.round(at*rate)+j,t=j/rate,u=t/len
     if(k>=samples.length)break
-    samples[k]+=volume*Math.min(1,t*85)*Math.exp(-3.8*t/duration)*Math.min(1,(duration-t)*8)*(Math.sin(a)+.27*Math.sin(2*a)+.09*Math.sin(3*a))
+    seed=(Math.imul(1664525,seed)+1013904223)>>>0
+    noise=.46*noise+.54*(seed/2147483648-1)
+    const drum=type==="bassDrum"||type==="tabla"
+    phase+=6.283185*hz/rate*(drum?1+1.6*Math.exp(-t*36):1+.004*Math.sin(t*32)-.078*Math.exp(-t*46))
+    const a=phase,s=Math.sin
+    let y=s(a),env=Math.min(1,t*170)*Math.exp(-4*u)
+    if(type==="reed"){
+      y=s(a+.47*s(a))+.18*s(2*a)+.032*noise
+      env=Math.min(1,t*19)*Math.min(1,(1-u)*3)
+    }else if(type==="strings"){
+      y=(s(a)+s(a*1.004)+.35*s(2*a))*.55
+      env=Math.sin(Math.PI*u)**.7
+    }else if(type==="pluck"){
+      y=s(a+1.9*Math.exp(-t*6)*s(2*a))+.26*s(a*3.01)+.16*s(4*a)
+    }else if(type==="hat"){y=noise;env=Math.exp(-5*u)}
+    else if(drum)y+=.34*noise*Math.exp(-80*t)+.35*s(2.51*a)
+    samples[k]+=vol*y*env*Math.min(1,(len-t)*100)
   }
 }
-for(let i=0;i<12;i++){
-  const chord=[[50,57,62,66,69],[47,54,59,62,66],[43,50,55,59,62],[45,52,57,62,64]][i===11?0:i%4]
-  chord.forEach((n,j)=>note(i*2.5+j*.068,n,2.42,.087))
-  ;[3,4,2,3].forEach((j,k)=>{if(i<11 || k===0)note(i*2.5+.3125+k*.625,chord[j]+12,1.12,.063)})
+const melody=[[74,76,81,83,81],[78,76,74,71,69],[71,74,76,78,81],[83,81,78,76,74],[74,76,78,81,83],[86,83,81,78,76],[71,74,76,78,76],[69,71,74,76,81],[81,83,86,88,86],[83,81,78,76,74],[78,81,83,86,81],[78,76,74]]
+for(let bar=0;bar<12;bar++){
+  const start=bar*2.5,root=[38,35,31,33,38,35,31,33,35,31,33,38][bar]
+  const chord=[root+12,root+19,root+(root===35?15:16),root+26]
+  chord.forEach((note,i)=>{
+    voice(start,note,2.49,.064,"strings")
+    voice(start+i*.045,note+12,1.9,.087,"pluck")
+  })
+  melody[bar].forEach((key,i)=>{
+    const at=start+[0,3,6,8,12][i]*.15625
+    voice(at,key,bar===11&&i===2?1.5:.55,.116,bar%3===1||bar===11?"reed":"pluck")
+    voice(at+.3125,key,.63,.032,"pluck")
+  })
+  if(bar===11)continue
+  for(const step of [0,6,10])voice(start+step*.15625,root,.75,.16,"bass")
+  if(bar<1)continue
+  for(const step of [0,6,8,14])voice(start+step*.15625,35,.36,.24,"bassDrum")
+  for(const step of [3,4,7,11,12,15])voice(start+step*.15625,step%2?55:62,.21,.115,"tabla")
+  for(let i=0;i<8;i++)voice(start+i*.3125,.1,.094,.073,"hat")
+}
+for(let i=0;i<samples.length;i++){
+  samples[i]=.88*Math.tanh(1.7*(samples[i]+(i>16400?.17*samples[i-16400]:0)))*Math.min(1,(samples.length-i)/26000)
 }
 async function run(){
+  wedding=await loadImage("public/wedding-table.webp")
+  table=await loadImage("public/planning-table.webp")
   faces=await Promise.all(["dulhan","dulha"].map(n=>loadImage("public/"+n+"-portrait.svg")))
   const audio=join(tmpdir(),"samjhauta-"+process.pid+".f32")
   fs.writeFileSync(audio,Buffer.from(samples.buffer))

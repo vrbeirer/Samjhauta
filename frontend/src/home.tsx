@@ -128,7 +128,6 @@ export default function Home() {
             <video controls playsInline preload="none" poster="/tour-poster.jpg" src="/samjhauta-tour.mp4" aria-label="How Samjhauta works in 30 seconds">
               <track kind="captions" src="/tour.vtt" srcLang="en" label="English" />
             </video>
-            <p className="kicker">Watch the product tour · 30 seconds</p>
           </div>
           <div>
             <p className="kicker">From invitation to agreement</p>

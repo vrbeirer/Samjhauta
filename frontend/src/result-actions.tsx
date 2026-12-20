@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom"
+import type { CSSProperties } from "react"
 import { notifySaved } from "./save-notice"
 import { Share2, ThumbsDown, ThumbsUp } from "lucide-react"
 import { useState } from "react"
@@ -73,8 +75,17 @@ export function ResultActions({ id, token, navigate }: {
   </div>
 }
 
-export function PlanCelebration() {
-  return <div className="plan-celebration" aria-hidden="true">
-    {Array.from({ length: 12 }, (_, index) => <i key={index} />)}
-  </div>
+export function PlanCelebration({ round }: { round: number }) {
+  return createPortal(<div className="plan-celebration" aria-hidden="true">
+    <div className="agreement-seal">
+      <div className="linked-rings"><span /><span /></div>
+      <strong>Both families agreed</strong>
+      <span>Round {round} · Wedding plan confirmed</span>
+    </div>
+    {Array.from({ length: 72 }, (_, index) => <i key={index} style={{
+      left: (index * 37 % 100) + "%",
+      animationDelay: (index * 47 % 930) + "ms",
+      "--drift": (index * 53 % 210 - 105) + "px",
+    } as CSSProperties} />)}
+  </div>, document.body)
 }

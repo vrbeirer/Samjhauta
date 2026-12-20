@@ -65,6 +65,7 @@ export function AuthView({ client, invited, invitation, session, onReset, onSign
   const needsPassword = mode === "signin" || mode === "signup" || mode === "reset"
 
   function changeMode(next: Mode) {
+    if (mode !== next) window.dispatchEvent(new Event("samjhauta:screen"))
     setMode(next)
     setError("")
     setNotice("")

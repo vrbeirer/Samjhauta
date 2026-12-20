@@ -28,28 +28,28 @@
 }
 
 :root[data-theme="dark"] {
-  --canvas: #101915;
-  --background: #151c18;
-  --card: #1d2520;
-  --foreground: #e5e8df;
-  --muted: #c0c9c3;
-  --surface: #26342b;
-  --surface-strong: #314238;
-  --primary: #9ed1bd;
-  --primary-foreground: #00382a;
-  --primary-hover: #b8e4d3;
+  --canvas: #000000;
+  --background: #000000;
+  --card: #101010;
+  --foreground: #fafafa;
+  --muted: #bdbdbd;
+  --surface: #191919;
+  --surface-strong: #262626;
+  --primary: #f5f5f5;
+  --primary-foreground: #080808;
+  --primary-hover: #dedede;
   --accent: #e1b86b;
   --gold-foil: #a67f43;
   --gold-soft: #3f321b;
   --gold-ink: #f1be6c;
-  --vine: #9abc9f;
+  --vine: #999999;
   --blossom: #ffb4a8;
-  --border: #405548;
-  --control-border: #8a938e;
-  --ring: #9ed1bd;
+  --border: #363636;
+  --control-border: #858585;
+  --ring: #f5f5f5;
   --error: #ffb4ab;
   --error-surface: #4a2624;
-  --wallpaper-opacity: .11;
+  --wallpaper-opacity: 0;
   color-scheme: dark;
 }
 
@@ -98,3 +98,60 @@ body {
 @keyframes save-fade { 0%,100% {opacity:0} 8%,90% {opacity:1} }
 @keyframes save-pop { from { transform: scale(.45) } }
 @keyframes save-check { from { stroke-dashoffset: 40 } to { stroke-dashoffset: 0 } }
+
+:root[data-theme="dark"] .site-credit { background: #000; color: #bbb; }
+:root[data-theme="dark"] .dashboard-next { background: linear-gradient(120deg,#202020,#080808); border: 1px solid var(--border); }
+:root[data-theme="dark"] .dashboard-next strong { color: #000; }
+:root[data-theme="dark"] .auth-success { background: #151515; color: white; }
+:root[data-theme="dark"] .save-notice { background:#181818; color:#fff; }
+:root[data-theme="dark"] .marketing { --paper:#000; --forest:#f3f3f3; --clay:#ffcf86; }
+:root[data-theme="dark"] .marketing :is(.home-process,.estimate,.home-end) { background: #111; }
+:root[data-theme="dark"] .marketing .home-cta { background:#fff; color:#000; }
+:root[data-theme="dark"] .marketing :is(.example,.process-list,.question-list) p { color:#ddd; }
+:root[data-theme="dark"] .marketing .home-footer { color:white; }
+body:has(.screen-loader) { overflow: hidden; }
+.screen-loader, .initial-loading {
+  position: fixed; inset: 0; display: grid; place-content: center; justify-items: center;
+  background: var(--canvas); color: var(--primary); z-index: 9000;
+}
+.screen-loader { animation: unveil .32s 2.88s ease both; font: 600 clamp(2rem,6vw,3rem) var(--display); letter-spacing:-.05em; }
+.screen-loader .logo-bloom { width: 104px; height: 104px; position:relative; }
+.logo-bloom { flex: none; display:inline-block; width: 32px; height: 32px; color:var(--primary); }
+.logo-bloom::before { content:""; display:block; width:100%; height:100%; background:currentColor; mask:url("/samjhauta.svg") center/contain no-repeat; }
+@keyframes unveil { to { opacity:0 } }
+@media (prefers-reduced-motion:no-preference) {
+  .logo-bloom::before { animation: bloom 1.55s var(--ease) infinite; transform-origin: 50% 80%; }
+  .screen-loader .logo-bloom::after { content:""; position:absolute; inset:0; border:1px solid var(--gold-foil); border-radius:50%; animation: ripple 1.55s ease-out infinite; }
+  @keyframes bloom { 0%,100% {transform:scale(.62,.83);opacity:.5} 45%,70% {transform:scale(1);opacity:1} }
+  @keyframes ripple { from {transform:scale(.55);opacity:0} 30% {opacity:.85} to {transform:scale(1.48);opacity:0} }
+}
+@media (prefers-reduced-motion:reduce) { .screen-loader { animation:none; } }
+#root :where(img,video,input,select,textarea) { max-width:100%; }
+#root :where(h1,h2,h3,p,button,a,summary,strong) { overflow-wrap:anywhere; }
+@media (max-width: 48rem) {
+  #root :is(input,select,textarea):not([type=checkbox],[type=radio],[type=range]) { font-size:16px; }
+  .account .account-options { max-height: min(75svh, calc(100dvh - 90px)); }
+}
+
+body:has(.screen-loader) .home-hero * { animation-play-state:paused; }
+@media (max-width: 370px) {
+  .marketing .home-width { width:92%; }
+  .marketing .home-nav .wordmark { font-size:1.25rem; }
+  .marketing .nav-signin { padding-inline:12px; }
+  .marketing .home-footer { flex-wrap:wrap; }
+}
+
+@supports (-webkit-touch-callout:none) {
+  .brand-mark, .logo-bloom::before { -webkit-mask: url("/samjhauta.svg") center / contain no-repeat; }
+}
+@media (orientation:landscape) and (max-height: 450px) {
+  .home-hero .hero-copy { padding-top: 100px; }
+  .screen-loader .logo-bloom { width: 70px; height: 70px; }
+  .agreement-seal { padding: 16px 24px; gap: 4px; }
+  .linked-rings span { width: 48px; height: 48px; }
+}
+@media (max-width: 48rem) {
+  .profile-preview { flex-wrap:wrap; }
+  .profile-preview > div { min-width:0; flex:1 1 130px; }
+  .account-options :is(button,a), .workspace-nav a { touch-action: manipulation; }
+}

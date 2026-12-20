@@ -53,7 +53,7 @@
 .workspace-motif { width: 28px; color: var(--accent); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .working-icon { animation: work-turn 1s linear infinite; }
+  .working-icon:not(.logo-bloom) { animation: work-turn 1s linear infinite; }
   .loading-track::after { animation: loading-sweep 1.6s var(--ease) infinite; }
   @keyframes work-turn { to { transform: rotate(360deg); } }
   @keyframes loading-sweep { from { transform: translateX(-105%); } to { transform: translateX(340%); } }

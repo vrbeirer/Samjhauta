@@ -322,7 +322,7 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
     {latest && preview && <RoundIntro round={latest} negotiation={negotiation} reveal={reveal} />}
     </div>
     {latest && !preview && !waitingForCounter && <article className="card stack wedding-proposal final-outcome" key={latest.number}>
-      {settled && celebrate && <PlanCelebration />}
+      {settled && celebrate && <PlanCelebration round={latest.number} />}
       <header className="stack" aria-live="polite">
         <RoundTrack current={latest.number} />
         <h2>{settled ? "Wedding plan confirmed by both families" : exhausted ? "No agreement after four rounds" : latest.number === 1 ? "First proposal" : "Counterproposal"}</h2>
