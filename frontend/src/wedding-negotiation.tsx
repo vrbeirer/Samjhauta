@@ -1,3 +1,4 @@
+import { notifySaved } from "./save-notice"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, api, message, otherSide, participantName, rupees, type LiveState, type Negotiation, type Side, type Submission, type SubmissionInput } from "./api"
 import { PlanCelebration, ResultActions } from "./result-actions"
@@ -260,6 +261,7 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
         method: "POST",
         body: JSON.stringify({ round_number: latest.number, action, revision, acknowledge_costs: acknowledgedRound === latest.number }),
       })
+      notifySaved("Response saved.")
       await load()
     } catch (error) {
       setActionError(message(error))
@@ -327,7 +329,7 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
         <DecisionSummary round={latest} previous={rounds.at(-2)} negotiation={negotiation} />
         {settled && <p className="agreed" role="status">✓ {participantName(negotiation, "dulha")} and {participantName(negotiation, "dulhan")} both accepted round {latest.number}.</p>}
         {ownResponse && !otherResponse && !done && <p className="notice" role="status">Your response is saved. Waiting for {participantName(negotiation, otherSide[side])}. This page updates automatically.</p>}
-        {done && <ResultActions id={id} token={token} fit={settled} navigate={navigate} />}
+        {done && <ResultActions id={id} token={token} navigate={navigate} />}
 
       </header>
       {latest.proposal.blockers.length > 0 && <div className="notice stack">
@@ -355,19 +357,19 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
         </label>}
         <div className="result-actions">
           {latest.proposal.can_confirm && <Button type="button" disabled={pending || acknowledgedRound !== latest.number} onClick={() => void respond("confirm")}>Accept this proposal</Button>}
-          {latest.number === 4 && <Button type="button" disabled={pending} variant="outline" onClick={() => void respond("revise")}>Close without agreement</Button>}
+          <Button type="button" disabled={pending} variant="outline" onClick={() => void respond("revise")}>
+            {latest.number < 4 ? "Retry round" : "Close without agreement"}
+          </Button>
         </div>
-        {latest.number < 4 && <details className="round-costs">
-          <summary>Suggest changes</summary>
-          <p className="caption">After both respond, you’ll review a new proposal. Keep your terms or edit them below.</p>
-          <Button type="button" disabled={pending} variant="outline" onClick={() => void respond("revise")}>Get another option with the same terms</Button>
+        {latest.number < 4 && <>
+          <p className="caption">Retry keeps your terms. The next round starts after both families respond.</p>
           <details className="round-costs">
             <summary>Edit my terms or costs</summary>
           <fieldset disabled={pending}>
             <SubmissionForm negotiation={negotiation} token={token} revision={revision} onRevision={input => respond("revise", input)} />
           </fieldset>
           </details>
-        </details>}
+        </>}
       </section>}
 
       {exhausted && <Button type="button" disabled={pending} onClick={() => void move("attempts")}>Start a new attempt</Button>}

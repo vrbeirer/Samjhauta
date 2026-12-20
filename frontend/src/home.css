@@ -68,8 +68,6 @@ html:has(.marketing) { scroll-behavior: smooth; }
 .estimate button { cursor: pointer; min-height: 44px; margin-top: 12px; font: 500 .96rem var(--body); background: transparent; color: #ffdfaf; border: 0; padding: 0; }
 .estimate button:hover { text-decoration: underline; }
 .home-process { background: #ede6da; }
-.process-image { overflow: hidden; border-radius: 48% 48% 0 0 / 35% 35% 0 0; }
-.process-image img { width: 100%; height: auto; aspect-ratio: 4/5; object-fit: cover; display: block; }
 .process-list { list-style: none; padding: 0; }
 .process-list li { display: flex; gap: 24px; padding-top: 22px; margin-top: 24px; border-top: 1px solid #a39e8c88; }
 .process-list span { color: var(--clay); font: italic 1.4rem Georgia,serif; }
@@ -93,8 +91,6 @@ html:has(.marketing) { scroll-behavior: smooth; }
   .home-nav { min-height: 76px; }
   .home-nav .wordmark { font-size: 1.55rem; }
   .example,.process-layout,.home-questions { grid-template-columns: minmax(0,1fr); gap: 36px; padding-block: 64px; }
-  .process-image { border-radius: 4px; }
-  .process-image img { aspect-ratio: 16/9; }
   .example h2 + p, .example p + p { max-width: none; }
   .home-hero h1 { font-size: clamp(3rem,11vw,5rem); }
 }
@@ -128,7 +124,6 @@ html:has(.marketing) { scroll-behavior: smooth; }
   .hero-foot a span::before { animation: scroll-line 1.5s ease-in-out 3; }
   .can-reveal { transition: opacity .7s, transform .85s var(--ease); }
   .can-reveal:not(.in-view):not(:focus-within) { opacity: .16; transform: translateY(30px); }
-  .process-image.in-view img { animation: focus-photo 2.2s var(--ease); }
   .cost-track div { transition: width .26s ease; }
   .home-cta, .nav-signin, .question-list svg, .home-cta svg { transition: .25s ease; }
   .home-cta:hover svg { transform: translateX(4px); }
@@ -136,3 +131,6 @@ html:has(.marketing) { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) {
   html:has(.marketing) { scroll-behavior: auto; }
 }
+.process-image video { width: 100%; aspect-ratio: 16/9; display: block; border-radius: 16px; box-shadow: 0 14px 40px #123d3326; }
+.process-image .kicker { margin-top: 20px; text-align: center; }
+@media (min-width: 960px) { .process-layout { grid-template-columns: 1.45fr 1fr; gap: 5vw; } }

@@ -125,7 +125,10 @@ export default function Home() {
       <section id="how" className="home-process" aria-labelledby="how-title">
         <div className="home-width process-layout">
           <div className="process-image" data-reveal>
-            <img src="/planning-table.webp" width={1152} height={864} alt="Two notebooks and tea set out for a family planning conversation" loading="lazy" />
+            <video controls playsInline preload="none" poster="/tour-poster.jpg" src="/samjhauta-tour.mp4" aria-label="How Samjhauta works in 30 seconds">
+              <track kind="captions" src="/tour.vtt" srcLang="en" label="English" />
+            </video>
+            <p className="kicker">Watch the product tour · 30 seconds</p>
           </div>
           <div>
             <p className="kicker">From invitation to agreement</p>

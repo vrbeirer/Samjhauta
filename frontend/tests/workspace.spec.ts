@@ -54,6 +54,11 @@ test("the public homepage works at mobile width with reduced motion", async ({ p
   await page.goto("/")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Two families\.\s*One wedding\./)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const tour = page.locator("video")
+  await expect(tour).toHaveAttribute("controls", "")
+  await expect(page.getByText("designed and developed by pranav © 2027")).toBeVisible()
+  await tour.evaluate((video: HTMLVideoElement) => { video.preload = "metadata"; video.load() })
+  await expect.poll(() => tour.evaluate((video: HTMLVideoElement) => video.duration)).toBeCloseTo(30, 1)
   const couple = page.getByRole("img", { name: /couple holding hands/ })
   await expect(couple).toHaveAttribute("src", "/wedding-table.webp")
   await expect.poll(() => couple.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(600)
@@ -84,6 +89,11 @@ test("the desktop homepage loads the wedding photograph and keeps route assets s
   const appAsset = /^\/(?:assets\/(?:app|workspace)-[^/]+\.(?:js|css)|src\/(?:app|workspace)\.tsx)$/
 
   await page.goto("/")
+  const tour = page.locator("video")
+  await expect(tour).toHaveAttribute("controls", "")
+  await expect(page.getByText("designed and developed by pranav © 2027")).toBeVisible()
+  await tour.evaluate((video: HTMLVideoElement) => { video.preload = "metadata"; video.load() })
+  await expect.poll(() => tour.evaluate((video: HTMLVideoElement) => video.duration)).toBeCloseTo(30, 1)
   const couple = page.getByRole("img", { name: /couple holding hands/ })
   await expect(couple).toHaveAttribute("src", "/wedding-table.webp")
   await expect.poll(() => couple.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(600)
@@ -316,11 +326,16 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(guest.getByRole("heading", { name: "Your profile" })).toBeVisible()
     await guest.getByLabel("Display name").fill("Rohan Shah")
     await guest.getByLabel("Preferred side").selectOption("dulha")
-    await expect(guest.locator(".profile-preview img")).toHaveAttribute("src", "/dulha-portrait.webp")
+    await expect(guest.locator(".profile-preview img")).toHaveAttribute("src", "/dulha-portrait.svg")
     await guest.getByLabel("Avatar").selectOption("dadi")
     await expect(guest.locator(".profile-preview img")).toHaveAttribute("src", "/mandap-art/dadi.jpg")
+    await guest.getByLabel("Upload photo").setInputFiles("public/tour-poster.jpg")
+    await expect(guest.locator(".profile-preview img")).toHaveAttribute("src", /^data:image\/jpeg/)
     await guest.getByRole("button", { name: "Save profile" }).click()
     await expect(guest.getByText("Profile saved.")).toBeVisible()
+    await expect(guest.locator(".save-notice")).toHaveCount(0)
+    await guest.reload()
+    await expect(guest.locator(".profile-preview img")).toHaveAttribute("src", /^data:image\/jpeg/)
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await guest.goto(guestPlan)
 
@@ -398,8 +413,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(owner.locator(".plans-list").getByRole("link", { name: /Mumbai/ })).toHaveCount(2)
 
     await guest.goto(`/negotiations/${negotiationId}/shared`)
-    await guest.getByText("Export PDF or manage plan").click()
-    await guest.getByRole("button", { name: "Export data" }).click()
+    await guest.getByRole("button", { name: "Download plan PDF" }).click()
     const fileReady = guest.waitForEvent("download")
     await guest.getByRole("button", { name: "Download PDF" }).click()
     const file = await fileReady
@@ -429,7 +443,8 @@ test("two verified families submit privately, watch a live negotiation, and star
   }
 })
 
-for (const acceptedRound of [1, 2]) test("both families accept round " + acceptedRound + " of a full-budget proposal", async ({ browser }, testInfo) => {
+for (const scenario of ["first", "edit", "retry"]) test("both families accept a full-budget proposal via " + scenario, async ({ browser }, testInfo) => {
+  const acceptedRound = scenario === "first" ? 1 : 2
   test.skip(!secret, "Use the isolated local Supabase stack")
   const [a, b] = crypto.getRandomValues(new Uint8Array(2))
   const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: { "X-Forwarded-For": "198.18." + a + "." + b } })
@@ -516,15 +531,19 @@ for (const acceptedRound of [1, 2]) test("both families accept round " + accepte
     if (acceptedRound === 1) {
       await confirm(owner)
     } else {
-      await owner.getByText("Suggest changes", { exact: true }).click()
-      await owner.getByText("Edit my terms or costs").click()
-      await owner.getByLabel("Maximum guests").fill("140")
-      await owner.getByRole("button", { name: "Send revised terms" }).click()
+      await expect(owner.getByRole("button", { name: "Retry round" })).toBeVisible()
+      if (scenario === "retry") {
+        await owner.getByRole("button", { name: "Retry round" }).click()
+      } else {
+        await owner.getByText("Edit my terms or costs").click()
+        await owner.getByLabel("Maximum guests").fill("140")
+        await owner.getByRole("button", { name: "Send revised terms" }).click()
+      }
       await expect(owner.getByText(/Comparing a counterproposal|Proposal queued/)).toBeVisible()
       await work(2)
       await expect(owner.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
       await expect(guest.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
-      await expect(guest.locator(".round-total")).toContainText("₹6,07,700")
+      if (scenario === "edit") await expect(guest.locator(".round-total")).toContainText("₹6,07,700")
       await expect(guest.getByRole("region", { name: "Earlier proposals" })).toContainText("Round 1")
       await expect(guest.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
       await confirm(owner)
@@ -534,7 +553,8 @@ for (const acceptedRound of [1, 2]) test("both families accept round " + accepte
     for (const page of [owner, guest])
       await expect(page.getByRole("heading", { name: "Wedding plan confirmed by both families" })).toBeVisible()
     const download = guest.waitForEvent("download")
-    await guest.getByRole("button", { name: "Download plan summary" }).click()
+    await guest.getByRole("button", { name: "Download plan PDF" }).click()
+    await guest.getByRole("button", { name: "Download PDF" }).click()
     expect((await download).suggestedFilename()).toBe("samjhauta_between_Dulha_Test_and_Dulhan_Test.pdf")
     await expect(guest.getByText("both accepted round " + acceptedRound, { exact: false })).toBeVisible()
     expect((await readFile(await (await download).path())).subarray(0, 5).toString()).toBe("%PDF-")

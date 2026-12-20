@@ -1,3 +1,4 @@
+import { SaveNotice } from "./save-notice"
 import { lazy, StrictMode, Suspense } from "react"
 import { createRoot } from "react-dom/client"
 import "@fontsource-variable/playfair/wght.css"
@@ -12,5 +13,5 @@ const Screen = location.pathname === "/"
   : lazy(() => import("./app"))
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode><Suspense fallback={<div className="initial-loading"><WeddingStatus label="Opening Samjhauta" /></div>}><Screen /></Suspense></StrictMode>,
+  <StrictMode><Suspense fallback={<div className="initial-loading"><WeddingStatus label="Opening Samjhauta" /></div>}><Screen /><SaveNotice /><footer className="site-credit">designed and developed by pranav © 2027</footer></Suspense></StrictMode>,
 )

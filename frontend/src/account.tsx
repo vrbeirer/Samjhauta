@@ -1,3 +1,4 @@
+import { usePhoto } from "./photo"
 import { ChevronDown, LogOut, Settings, UserRound, LayoutDashboard } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { Session } from "@supabase/supabase-js"
@@ -20,6 +21,7 @@ export function AccountMenu({ session, onSignOut, children }: {
   children?: ReactNode
 }) {
   const { name, portrait, side } = readProfile(session)
+  const photo = usePhoto(session.user.id)
   const avatar = portrait || side
   const label = name.trim() || session.user.email?.split("@")[0] || "My account"
   const initials = label.split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase()
@@ -48,7 +50,7 @@ export function AccountMenu({ session, onSignOut, children }: {
   }}>
     <button type="button" ref={trigger} aria-expanded={open} aria-controls="account-options" aria-label={"Account for " + label}
       onClick={() => setOpen(!open)} className="account-trigger">
-      {avatar ? <WeddingAvatar portrait={avatar} size={38} /> : <span className="account-initials">{initials}</span>}
+      {photo ? <img className="wedding-avatar" src={photo} width={38} height={38} alt="" /> : avatar ? <WeddingAvatar portrait={avatar} size={38} /> : <span className="account-initials">{initials}</span>}
       <span className="account-first">{label.split(" ")[0]}</span><ChevronDown size={16} />
     </button>
     <div id="account-options" className="account-options" hidden={!open}>

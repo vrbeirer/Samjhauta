@@ -25,7 +25,7 @@ export function WeddingAvatar({ portrait, size = 100, alt = "" }: {
   alt?: string
 }) {
   const src = portrait === "dulha" || portrait === "dulhan"
-    ? `/${portrait}-portrait.webp`
+    ? `/${portrait}-portrait.svg`
     : `/mandap-art/${portrait}.jpg`
   return <img className="wedding-avatar" src={src}
     width={size} height={size} alt={alt} decoding="async" />

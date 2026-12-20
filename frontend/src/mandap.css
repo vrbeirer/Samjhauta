@@ -81,3 +81,20 @@ body {
 .mandap-crown path:nth-child(2) { stroke: var(--gold-foil); stroke-width: 1; }
 .mandap-crown circle { fill: var(--blossom); }
 .mandap-crown circle:nth-of-type(odd) { fill: var(--gold-foil); }
+
+.site-credit { padding: 22px 12px; text-align: center; font: 13px Poppins,sans-serif; color: #e8dfc9; background: #123d33; }
+.save-notice {
+  position: fixed; z-index: 9999; top: max(24px,env(safe-area-inset-top)); left: 50%;
+  transform: translateX(-50%); pointer-events: none; display: grid; justify-items: center;
+  width: max-content; max-width: 90vw; padding: 16px 24px; gap: 9px;
+  border-radius: 20px; box-shadow: 0 10px 42px #102b2530; background: white;
+  color: #124832; font: 500 14px Poppins,sans-serif;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .save-notice { animation: save-fade 2.5s ease both; }
+  .save-notice svg { animation: save-pop .38s cubic-bezier(.18,1.5,.4,1); }
+  .save-notice path { stroke-dasharray: 40; animation: save-check .36s .14s ease-out both; }
+}
+@keyframes save-fade { 0%,100% {opacity:0} 8%,90% {opacity:1} }
+@keyframes save-pop { from { transform: scale(.45) } }
+@keyframes save-check { from { stroke-dashoffset: 40 } to { stroke-dashoffset: 0 } }

@@ -324,7 +324,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
             <ul className="constraint-list">{outcome.outcome.conflicting_constraints.map(item => <li key={item}>{constraintLabel[item]}</li>)}</ul></div>
           <p>Review both submissions, then revise your choices in a new attempt. This result stays in your history.</p>
         </div>}
-      <ResultActions id={id} token={token} fit={false} navigate={navigate} />
+      <ResultActions id={id} token={token} navigate={navigate} />
     </article> : paused ? <div className="card stack negotiation-progress" data-result="review">
       <div className="progress-heading">
         <span className="result-symbol"><CircleAlert size={24} aria-hidden="true" /></span>

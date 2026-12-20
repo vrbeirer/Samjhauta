@@ -304,7 +304,7 @@ function NegotiationDataActions({ negotiation, token, onDeleted, onUnavailable }
         trigger.current = event.currentTarget
         setError("")
         setAction("export")
-      }}>Export data</Button>
+      }}>Download plan PDF</Button>
       <Button type="button" variant="outline" className="delete-action" disabled={busy} onClick={event => {
         trigger.current = event.currentTarget
         setError("")
@@ -445,10 +445,9 @@ export function NegotiationView({ id, sharedRoute, token, userId, navigate }: {
             ? <details className="card round-costs original-submissions"><summary>Original family submissions</summary><FamilySubmissions negotiation={negotiation} /></details>
             : <FamilySubmissions negotiation={negotiation} />}
         </div>}
-      <details className="round-costs plan-controls">
-        <summary>Export PDF or manage plan</summary>
+      <div className="plan-controls">
         <NegotiationDataActions negotiation={negotiation} token={token} onDeleted={() => navigate("/app", true)} onUnavailable={load} />
-      </details>
+      </div>
     </>}
   </>
 }

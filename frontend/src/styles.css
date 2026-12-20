@@ -350,6 +350,8 @@ textarea.control { resize: vertical; }
   .auth-layout .auth-sidebar { display: none; }
   .workspace-grid > aside:has(input) { order: -1; }
   .response-panel .button { width: 100%; }
+  .response-panel .result-actions { flex-wrap: nowrap; align-items: stretch; }
+  .response-panel .result-actions .button { flex: 1; min-width: 0; padding-inline: 6px; overflow-wrap: anywhere; }
   .round-track { font-size: .7rem; }
   .response-panel .submission-form { padding: 10px; }
   .wedding-proposal .fields { grid-template-columns: minmax(0, 1fr); }

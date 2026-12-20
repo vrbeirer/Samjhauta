@@ -1,5 +1,6 @@
+import { notifySaved } from "./save-notice"
 import { familyPortrait, WeddingAvatar } from "./wedding-art"
-import { CalendarDays, Check, IndianRupee, LockKeyhole, MapPin, UsersRound } from "lucide-react"
+import { CalendarDays, IndianRupee, LockKeyhole, MapPin, UsersRound } from "lucide-react"
 import { useRef, useState, type FormEvent } from "react"
 import { ApiError, api, message, paiseFromRupees, rupees, weddingFunctions, type Negotiation, type Submission, type SubmissionInput, type WeddingFunction, type WeddingPreferences } from "./api"
 import { Button, ErrorMessage, Input } from "./ui"
@@ -32,7 +33,6 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft, 
   const [required, setRequired] = useState<WeddingFunction[]>(startingValues?.required_functions ?? [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const [notice, setNotice] = useState("")
   const pending = useRef<{ body: string; key: string } | null>(null)
 
   function choose(value: WeddingFunction, checked: boolean) {
@@ -43,7 +43,6 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft, 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError("")
-    setNotice("")
     const fields = new FormData(event.currentTarget)
     const budget = paiseFromRupees(String(fields.get("budget")))
     const guests = Number(fields.get("guests"))
@@ -91,7 +90,7 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft, 
       await api<Submission>(token, `/negotiations/${negotiation.id}/submission`, {
         method: "PUT", body, headers: { "Idempotency-Key": pending.current.key },
       })
-      setNotice("Your submission was saved.")
+      notifySaved("Your submission was saved.")
       await onSaved?.()
     } catch (error) {
       setError(message(error))
@@ -159,7 +158,6 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft, 
     </details>}
     <div className="form-actions">
       <ErrorMessage error={error} />
-      {notice && <p role="status" className="notice"><Check size={16} aria-hidden="true" /> {notice}</p>}
       {!onRevision && negotiation.other_submitted && <p className="notice">The other family has submitted. Saving now shares both sets of answers and starts the comparison.</p>}
       <Button type="submit" disabled={busy}>{busy ? "Saving…" : onRevision ? "Send revised terms" : saved ? "Save changes" : "Save submission"}</Button>
       {!onRevision && <p className="muted"><LockKeyhole size={15} aria-hidden="true" /> Your answers are private until both families submit. Only the two linked accounts can access the plan. This planning aid does not create a binding agreement.</p>}
