@@ -182,16 +182,17 @@ export function AuthView({ client, invited, invitation, session, onReset, onSign
     }
   }
 
+  const voting = location.pathname === "/vote"
   const signedOut = mode === "signin" || mode === "signup"
   return (
-    <div className="auth-layout">
-      <section className="auth-sidebar" aria-label="About Samjhauta">
+    <div className={voting ? "auth-layout vote-auth" : "auth-layout"}>
+      {!voting && <section className="auth-sidebar" aria-label="About Samjhauta">
         <WeddingScene className="auth-art" />
         <div className="auth-story">
           <h2>Two families.<br />One wedding.</h2>
           <p><LockKeyhole size={16} aria-hidden="true" /> Your submission is private until both families have saved theirs.</p>
         </div>
-      </section>
+      </section>}
       <section className="auth-panel">
         <div className="stack">
           {invited && <div className="notice">
@@ -199,11 +200,12 @@ export function AuthView({ client, invited, invitation, session, onReset, onSign
             {invitation && <p className="caption">Your role: {sideName[invitation.side]}</p>}
           </div>}
           <Flower className="auth-mobile-motif" />
-          <h1>{titles[mode]}</h1>
+          <h1>{voting && signedOut ? mode === "signin" ? "Sign in to vote" : "Create an account to vote" : titles[mode]}</h1>
           <p className="muted">
             {needsCode ? <>Enter the full code sent to <strong>{email}</strong>.</>
               : mode === "reset" ? <>Update the password for <strong>{session?.user.email}</strong>.</>
               : mode === "recover" ? "Enter your account email to receive a reset code."
+              : voting ? "Use the email your family invited. You’ll go straight to the vote."
               : invited ? "Sign in or create an account to accept your invitation."
               : "Use your account to open your family’s wedding workspace."}
           </p>

@@ -35,3 +35,17 @@
   @keyframes room-open { from { opacity:0; transform:translateY(-5px); } }
   .presence::before { transition:background .3s,box-shadow .3s; }
 }
+
+.auth-layout.vote-auth { display:block; max-width:32rem; margin:auto; }
+.family-ballot h1 { font:600 .8rem var(--body); letter-spacing:.12em; text-transform:uppercase; color:var(--gold-ink); }
+.family-ballot h2 { font-size:clamp(1.7rem,4vw,2.4rem); }
+.family-ballot > svg { color:var(--primary); }
+.vote-brief,.guest-list li { display:grid; gap:6px; padding:16px; border-radius:14px; background:var(--surface); }
+.vote-brief strong { font-size:1.13rem; }
+.guest-list { display:grid; gap:6px; list-style:none; padding:0; }
+.guest-list li { grid-template-columns:minmax(0,1fr) auto; background:var(--card); align-items:center; }
+.guest-list small { display:block; overflow-wrap:anywhere; color:var(--muted); }
+.guest-list span { font-size:.82rem; color:var(--gold-ink); }
+.guest-list [data-voted=true] { color:var(--primary); font-weight:600; }
+.vote-thanks svg { color:white; background:#166943; border-radius:50%; padding:10px; }
+@media (prefers-reduced-motion:no-preference) { .vote-thanks { animation:room-open .36s var(--ease) both; } }

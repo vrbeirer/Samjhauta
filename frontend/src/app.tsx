@@ -70,9 +70,16 @@ export default function App() {
     return () => controller.abort()
   }, [inviteToken])
   useEffect(() => {
+    const onLink = () => {
+      if (location.pathname === "/vote" && location.hash.startsWith("#poll=")) location.reload()
+    }
     const pop = () => setPath(location.pathname)
     window.addEventListener("popstate", pop)
-    return () => window.removeEventListener("popstate", pop)
+    window.addEventListener("hashchange", onLink)
+    return () => {
+      window.removeEventListener("popstate", pop)
+      window.removeEventListener("hashchange", onLink)
+    }
   }, [])
   useEffect(() => {
     if (!client) return
@@ -125,7 +132,7 @@ export default function App() {
     try {
       const { error } = await client.auth.signOut({ scope: "local" })
       if (error) throw error
-      navigate(inviteToken ? "/join" : "/signin", true)
+      navigate(path === "/vote" ? "/vote" : inviteToken ? "/join" : "/signin", true)
     } catch {
       setAuthProblem("Couldn’t sign out. Try again.")
     }
@@ -139,6 +146,7 @@ export default function App() {
               setTheme(next)
             }}>{theme === "dark" ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}{session && !reset && (theme === "dark" ? "Light theme" : "Dark theme")}</Button>
   const detail = /^\/negotiations\/([0-9a-f-]{36})(\/shared)?$/i.exec(path)
+  const voting = path === "/vote"
   const join = path === "/join" || (Boolean(inviteToken) && ["/signin", "/signup", "/auth/callback"].includes(path))
   const profile = session ? readProfile(session) : null
   return <>
@@ -146,11 +154,11 @@ export default function App() {
     <header className="site-header">
       <div className="site-inner">
         <Brand />
-        {session && !reset && <nav className="workspace-nav" aria-label="Your workspace">
+        {session && !reset && !voting && <nav className="workspace-nav" aria-label="Your workspace">
           {[["/app", "Plans"], ["/history", "History"]].map(([href, label]) => <a key={href} href={href} aria-current={path === href ? "page" : undefined}>{label}</a>)}
         </nav>}
         <div className="header-actions">
-          {session && !reset
+          {voting && session && !reset ? <Button variant="ghost" onClick={() => void signOut()}>Sign out</Button> : session && !reset
             ? <AccountMenu key={session.user.id} session={session} onSignOut={signOut}>{themeToggle}</AccountMenu>
             : themeToggle}
         </div>
@@ -161,12 +169,12 @@ export default function App() {
       {!client ? <section className="card stack">
         <Flower className="workspace-motif" /><h1>Samjhauta is unavailable</h1><p className="muted">Please try signing in again shortly.</p>
       </section> : session === undefined ?
-        <WeddingStatus label="Loading your workspace" /> :
-        !session || reset ? <>{path === "/vote" && <p className="notice">Sign in or create an account to cast your family vote.</p>}<AuthView client={client} invited={join} invitation={invitation} session={session} onReset={setRecovery} onSignedIn={() => setSignedIn(true)} callbackError={authProblem} startWithSignup={path === "/signup"} /></> :
+        <WeddingStatus label={voting ? "Loading vote" : "Loading your workspace"} /> :
+        !session || reset ? <><AuthView client={client} invited={join} invitation={invitation} session={session} onReset={setRecovery} onSignedIn={() => setSignedIn(!voting)} callbackError={authProblem} startWithSignup={path === "/signup"} /></> :
           <div key={session.user.id}>
             <ErrorMessage error={authProblem} />
-            {(signedIn || joinedSide) && <div className="auth-toast"><AuthSuccess>{joinedSide ? "You joined the negotiation." : "Signed in successfully."}</AuthSuccess></div>}
-            <Suspense fallback={<WeddingStatus label="Loading your workspace" />}>
+            {!voting && (signedIn || joinedSide) && <div className="auth-toast"><AuthSuccess>{joinedSide ? "You joined the negotiation." : "Signed in successfully."}</AuthSuccess></div>}
+            <Suspense fallback={<WeddingStatus label={voting ? "Loading vote" : "Loading your workspace"} />}>
               {path === "/vote" ? <FamilyBallot /> : join ? <JoinView inviteToken={inviteToken} invitation={invitation} token={session.access_token} email={session.user.email} displayName={profile?.name ?? ""} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
               detail ? <NegotiationView key={detail[1]} id={detail[1]} sharedRoute={Boolean(detail[2])} token={session.access_token} userId={session.user.id} navigate={navigate} /> :
                 path === "/profile" ? <Profile client={client} session={session} onSignOut={signOut} /> :

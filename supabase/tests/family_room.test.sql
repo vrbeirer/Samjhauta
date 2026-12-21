@@ -1,10 +1,10 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(15);
+select plan(20);
 insert into auth.users (id,email,email_confirmed_at)
 select ('10000000-0000-0000-0000-00000000000'||i)::uuid,'poll'||i||'@example.test',now()
-from generate_series(1,3) i;
+from generate_series(1,4) i;
 insert into public.negotiations(id,created_by,city,state,creation_key,decision_version,wedding_rounds)
 values ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Mumbai','NEGOTIATING',gen_random_uuid(),3,
 '[{"number":1,"proposal":{"guests":100,"city":"Mumbai","functions":["wedding"],"total_paise":34500},"responses":{}}]');
@@ -35,9 +35,20 @@ do $$ begin perform family_room('20000000-0000-0000-0000-000000000001',1,'close'
 set local request.jwt.claim.sub='10000000-0000-0000-0000-000000000003';
 select throws_ok($$select family_ballot(current_setting('test.poll')::uuid)$$,'P0001','Poll unavailable','revocation enforced');
 set local request.jwt.claim.sub='10000000-0000-0000-0000-000000000001';
+select is(family_room('20000000-0000-0000-0000-000000000001',1,'invite','Kavya','Poll3@example.test') #>> '{guests,0,voted}', 'false', 'guest is pending before opening');
 do $$ begin
  perform set_config('test.poll',family_room('20000000-0000-0000-0000-000000000001',1,'open')->>'link',true);
 end $$;
+set local request.jwt.claim.sub='10000000-0000-0000-0000-000000000004';
+select throws_ok($$select family_ballot(current_setting('test.poll')::uuid,'support')$$,'P0001','Use the invited account','forwarded links do not grant voting access');
+set local request.jwt.claim.sub='10000000-0000-0000-0000-000000000003';
+select is(family_ballot(current_setting('test.poll')::uuid,'support')->>'choice','support','invited verified account can vote');
+set local request.jwt.claim.sub='10000000-0000-0000-0000-000000000001';
+select is(family_room('20000000-0000-0000-0000-000000000001',1)->'guests',
+    '[{"name":"Kavya","email":"poll3@example.test","voted":true}]'::jsonb,'inviter sees status without individual vote');
+set local request.jwt.claim.sub='10000000-0000-0000-0000-000000000002';
+select is(family_room('20000000-0000-0000-0000-000000000001',1)->'guests','[]'::jsonb,'other side cannot read guest list');
+set local request.jwt.claim.sub='10000000-0000-0000-0000-000000000003';
 reset role;
 update private.family_polls set expires_at=now()-interval '1 minute' where link=current_setting('test.poll')::uuid;
 set local role authenticated;
