@@ -374,7 +374,6 @@ def wedding_pdf(
     history = sorted(wedding_rounds or [], key=lambda entry: entry.number)
     latest = history[-1] if history else None
     other = "dulhan" if side == "dulha" else "dulha"
-    downloader = side_label(side, member_names)
     title = (
         " & ".join(member_names[key] for key in SIDES)
         if all(key in member_names for key in SIDES)
@@ -382,8 +381,11 @@ def wedding_pdf(
     )
     identity = [
         [
-            [paragraph("YOUR SIDE", LIGHT), paragraph(side.title(), IMPACT)],
-            [paragraph("DOWNLOADED BY", LIGHT), paragraph(downloader, LIGHT)],
+            [
+                paragraph("YOUR SIDE", LIGHT),
+                paragraph(side.title(), IMPACT),
+                paragraph(side_label(side, member_names), LIGHT),
+            ],
         ]
     ]
     if host_name:
@@ -400,7 +402,7 @@ def wedding_pdf(
         ),
         panel(
             identity,
-            [108, 176, 182] if host_name else [170, 296],
+            [233, 233] if host_name else [466],
             dark=True,
             padding=14,
         ),

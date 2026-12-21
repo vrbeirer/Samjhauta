@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
 import { apiUrl, authClient, type InvitePreview, type Side } from "./api"
 import { AuthSuccess, AuthView, resetKey } from "./auth"
+import { FamilyBallot, ballotKey } from "./family-room"
 import { Brand } from "./brand"
 import { AccountMenu, readProfile } from "./account"
 import { Profile } from "./profile"
@@ -15,6 +16,12 @@ const themeKey = "samjhauta.theme"
 const Dashboard = lazy(() => import("./workspace").then(module => ({ default: module.Dashboard })))
 const JoinView = lazy(() => import("./workspace").then(module => ({ default: module.JoinView })))
 const NegotiationView = lazy(() => import("./workspace").then(module => ({ default: module.NegotiationView })))
+if (location.pathname === "/vote" && location.hash) {
+  const link = new URLSearchParams(location.hash.slice(1)).get("poll")
+  sessionStorage.removeItem(ballotKey)
+  if (link && /^[a-f0-9-]{36}$/.test(link)) sessionStorage.setItem(ballotKey, link)
+  history.replaceState(null, "", "/vote")
+}
 const cleanedInvite = new URLSearchParams(location.hash.slice(1)).get("token")
 if (location.pathname === "/join" && location.hash) {
   if (cleanedInvite && /^[a-f0-9]{64}$/.test(cleanedInvite)) sessionStorage.setItem(inviteKey, cleanedInvite)
@@ -74,8 +81,9 @@ export default function App() {
       if (event === "INITIAL_SESSION" && location.pathname === "/auth/callback") {
         if (!session) setAuthProblem("Google sign in could not be completed. Try again or use email.")
         else setSignedIn(true)
-        navigate(sessionStorage.getItem(inviteKey) ? "/join" : session ? "/app" : "/signin", true)
+        navigate(sessionStorage.getItem("samjhauta.vote-return") ? "/vote" : sessionStorage.getItem(inviteKey) ? "/join" : session ? "/app" : "/signin", true)
       }
+      if (event === "INITIAL_SESSION") sessionStorage.removeItem("samjhauta.vote-return")
       if (event === "INITIAL_SESSION" && !session) {
         sessionStorage.removeItem(resetKey)
         setReset(false)
@@ -154,12 +162,12 @@ export default function App() {
         <Flower className="workspace-motif" /><h1>Samjhauta is unavailable</h1><p className="muted">Please try signing in again shortly.</p>
       </section> : session === undefined ?
         <WeddingStatus label="Loading your workspace" /> :
-        !session || reset ? <AuthView client={client} invited={join} invitation={invitation} session={session} onReset={setRecovery} onSignedIn={() => setSignedIn(true)} callbackError={authProblem} startWithSignup={path === "/signup"} /> :
+        !session || reset ? <>{path === "/vote" && <p className="notice">Sign in or create an account to cast your family vote.</p>}<AuthView client={client} invited={join} invitation={invitation} session={session} onReset={setRecovery} onSignedIn={() => setSignedIn(true)} callbackError={authProblem} startWithSignup={path === "/signup"} /></> :
           <div key={session.user.id}>
             <ErrorMessage error={authProblem} />
             {(signedIn || joinedSide) && <div className="auth-toast"><AuthSuccess>{joinedSide ? "You joined the negotiation." : "Signed in successfully."}</AuthSuccess></div>}
             <Suspense fallback={<WeddingStatus label="Loading your workspace" />}>
-              {join ? <JoinView inviteToken={inviteToken} invitation={invitation} token={session.access_token} email={session.user.email} displayName={profile?.name ?? ""} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
+              {path === "/vote" ? <FamilyBallot /> : join ? <JoinView inviteToken={inviteToken} invitation={invitation} token={session.access_token} email={session.user.email} displayName={profile?.name ?? ""} onJoined={finishInvite} onDismiss={() => finishInvite()} /> :
               detail ? <NegotiationView key={detail[1]} id={detail[1]} sharedRoute={Boolean(detail[2])} token={session.access_token} userId={session.user.id} navigate={navigate} /> :
                 path === "/profile" ? <Profile client={client} session={session} onSignOut={signOut} /> :
                 ["/app", "/history", "/signin", "/signup", "/auth/callback"].includes(path) ? <Dashboard key={session.user.id} token={session.access_token} userId={session.user.id} navigate={navigate} historyOnly={path === "/history"} profileName={profile?.name} preferredSide={profile?.side} /> :

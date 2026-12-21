@@ -243,7 +243,13 @@ test("a paused legacy run resumes and describes a hall-only result honestly", as
   })
   await page.route(root + "/events", route => route.fulfill({
     contentType: "text/event-stream",
-    body: "event: outcome\ndata: " + JSON.stringify({
+    body: [1,2].map(round_number => "event: round\ndata: " + JSON.stringify({
+      round_number, proposal: {
+        allocations_paise: { wedding: 25000000 }, dulha_contribution_paise: 12500000,
+        dulhan_contribution_paise: 12500000, total_paise: 25000000, guest_count: 200,
+        venue_type: "Celebration Park", cost_basis: "venue_rental",
+      }, side_reactions: {}, mediator_note: "",
+    }) + "\n\n").join("") + "event: outcome\ndata: " + JSON.stringify({
       state: "ACCEPTED",
       outcome: {
         allocations_paise: { wedding: 25000000 }, dulha_contribution_paise: 12500000,
@@ -267,7 +273,12 @@ test("a paused legacy run resumes and describes a hall-only result honestly", as
   await expect(line).toHaveCount(0)
   await expect(page.getByRole("heading", { name: "Negotiation paused" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
+  const started = Date.now()
   await page.getByRole("button", { name: "Resume negotiation" }).click()
+  await expect(page.locator(".round-badge")).toHaveCount(1)
+  expect(Date.now()-started).toBeGreaterThanOrEqual(5000)
+  await expect(page.locator(".round-badge")).toHaveCount(2)
+  expect(Date.now()-started).toBeGreaterThanOrEqual(12000)
   await expect(page.getByRole("heading", { name: "Venue rental fits" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)
   await expect(page.locator(".plan-celebration")).toHaveCount(0)
@@ -521,6 +532,7 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
     await expect(guest.getByText("Lantern Gardens", { exact: true })).toHaveCount(0)
     await enter(guest, "Mumbai", "Harbour Hall", "Reception", "700000", "110", "200", "45000")
     await expect(guest.getByRole("heading", { name: "Dulha Test & Dulhan Test" })).toBeVisible()
+    const roundOne = Date.now()
     await work(1)
     await expect(guest.getByText(/Round 1 · Comparing your priorities/)).toBeVisible()
     const first = guest.getByRole("article").filter({ has: guest.getByRole("heading", { name: "First proposal" }) })
@@ -530,11 +542,50 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
     await expect(first).toContainText("per guest per meal")
     await expect(first).toContainText("₹7,02,100")
     await expect(first.getByRole("heading", { name: "Your decision" })).toBeVisible()
+    expect(Date.now() - roundOne).toBeGreaterThanOrEqual(5000)
     await guest.setViewportSize({ width: 320, height: 844 })
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
     await guest.setViewportSize({ width: 390, height: 844 })
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await guest.screenshot({ path: testInfo.outputPath("first-proposal-mobile.png"), fullPage: true })
+    if (scenario === "first") {
+      await guest.getByText("What if we change the guest list?").click()
+      await guest.getByLabel("Try a lower meal quote").selectOption("10")
+      await expect(guest.locator(".sim-total")).toContainText("saved")
+      await guest.getByText("Compare the two venue quotes").click()
+      await expect(guest.locator(".simulator")).toContainText("Harbour Hall saves ₹30,000")
+      await guest.getByLabel("Try a lower meal quote").selectOption("0")
+      await guest.getByRole("button", { name: "Try 135 guests" }).click()
+      await expect(guest.locator(".sim-total")).toContainText("saved")
+      await guest.locator(".simulator").getByText("Planning in Mumbai").click()
+      await expect(guest.locator(".simulator")).toContainText("Panjiwadi")
+      await guest.getByRole("button", { name: "Review 135 as my maximum" }).click()
+      await expect(guest.getByLabel("Maximum guests")).toHaveValue("135")
+      await expect(first.locator(".round-total")).toHaveText("₹7,02,100")
+      await guest.getByText("Edit my terms or costs").click()
+      await guest.getByText("What if we change the guest list?").click()
+      await expect(guest.locator(".presence")).toContainText("is here", { timeout: 18000 })
+      await guest.locator(".poll summary").click()
+      await guest.getByRole("button", { name: "Create voting link" }).click()
+      const link = await guest.getByLabel("Family voting link").inputValue()
+      const voter = await browser.newPage({ viewport: {width: 360, height: 800} })
+      try {
+        emails.push("relative-" + crypto.randomUUID() + "@example.com")
+        await voter.goto(link)
+        await signUp(voter, emails[2])
+        await expect(voter.getByRole("heading", { name: "Family vote" })).toBeVisible()
+        await expect(voter.locator("main")).not.toContainText("₹")
+        await voter.getByRole("button", { name: "Suggest changes" }).click()
+        await expect(voter.getByRole("status").filter({ hasText: "Vote recorded" })).toBeVisible()
+        await voter.getByRole("button", { name: "Works for me" }).click()
+        await expect(guest.locator(".poll-counts")).toContainText("1 in favour", { timeout: 18000 })
+        await expect(guest.locator(".poll-counts")).toContainText("0 suggest changes")
+        await guest.getByText("Revoke link and clear votes").click()
+        await expect(guest.getByText("Create voting link")).toBeVisible()
+        await voter.reload()
+        await expect(voter.getByRole("alert")).toContainText("closed or unavailable")
+      } finally { await voter.close() }
+    }
     await expect(first.locator(".decision-pair")).toContainText("Your turn")
     await first.getByText(/^Review costs/).click()
     await expect(first.getByRole("region", { name: "Full wedding budget" }).locator(".budget-lines > li")).toHaveCount(6)
@@ -556,9 +607,11 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
         await owner.getByRole("button", { name: "Send revised terms" }).click()
       }
       await expect(owner.getByText(/Comparing a counterproposal|Proposal queued/)).toBeVisible()
+      const roundTwo = Date.now()
       await work(2)
       await expect(owner.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
       await expect(guest.getByRole("heading", { name: "Counterproposal" })).toBeVisible()
+      expect(Date.now() - roundTwo).toBeGreaterThanOrEqual(7000)
       if (scenario === "edit") await expect(guest.locator(".round-total")).toContainText("₹6,07,700")
       await expect(guest.getByRole("region", { name: "Earlier proposals" })).toContainText("Round 1")
       await expect(guest.getByRole("button", { name: "Download plan summary" })).toHaveCount(0)

@@ -1,3 +1,6 @@
+import { comparisonDuration } from "./round-timing"
+import { FamilyRoom } from "./family-room"
+import { PlanTools } from "./plan-tools"
 import { notifySaved } from "./save-notice"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, api, message, otherSide, participantName, rupees, type LiveState, type Negotiation, type Side, type Submission, type SubmissionInput } from "./api"
@@ -26,7 +29,7 @@ type Assessment = {
   cap_paise: number
   counter?: { city: string; venue: string; guests: number; functions: string[]; share_paise: number } | null
 }
-type Proposal = {
+export type Proposal = {
   city: string
   venue: string
   guests: number
@@ -124,10 +127,10 @@ function RoundTrack({ current }: { current: number }) {
   </ol>
 }
 
-function RoundIntro({ round, negotiation, reveal }: {
-  round: WeddingRound; negotiation: Negotiation; reveal: () => void
+function RoundIntro({ round, negotiation }: {
+  round: WeddingRound; negotiation: Negotiation
 }) {
-  const { assessments, remaining_paise } = round.proposal
+  const { assessments } = round.proposal
   const low = Math.max(assessments.dulha.guest_minimum, assessments.dulhan.guest_minimum)
   const high = Math.min(assessments.dulha.guest_maximum, assessments.dulhan.guest_maximum)
   return <section className="card stack round-intro" role="status">
@@ -138,8 +141,7 @@ function RoundIntro({ round, negotiation, reveal }: {
       <span>{assessments[side].requested_city} · {rupees(assessments[side].cap_paise, true)} limit</span>
     </div>)}</div>
     <p>{low > high ? "Your guest ranges don’t overlap." : "Shared guest range · " + (low === high ? number(low) : number(low) + "–" + number(high))}</p>
-    <p>{remaining_paise < 0 ? "The estimate exceeds your combined budget by " : "Within your combined budget · remaining "}{rupees(Math.abs(remaining_paise), true)}</p>
-    <button type="button" onClick={reveal}>View proposal now →</button>
+    <WeddingStatus label="Checking costs and limits" />
   </section>
 }
 
@@ -285,18 +287,19 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
   const revision: Submission | undefined = lastRevision && original ? { ...original, ...lastRevision } : original
   const editable = latest && !done && !ownResponse
   const introKey = "round:" + id + ":" + side + ":" + latest?.number
+  const editPanel = useRef<HTMLDetailsElement>(null)
   const [revealed, setRevealed] = useState("")
-  const preview = editable && !loadError && revealed !== introKey &&
-    !sessionStorage.getItem(introKey) && !matchMedia("(prefers-reduced-motion: reduce)").matches
+  const preview = editable && revealed !== introKey &&
+    !sessionStorage.getItem(introKey)
   const reveal = useCallback(() => {
     sessionStorage.setItem(introKey, "seen")
     setRevealed(introKey)
   }, [introKey])
   useEffect(() => {
     if (!preview) return
-    const timer = window.setTimeout(reveal, 2600)
+    const timer = window.setTimeout(reveal, comparisonDuration(latest?.number ?? 1))
     return () => window.clearTimeout(timer)
-  }, [preview, reveal])
+  }, [preview, reveal, latest?.number])
   const stage = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (latest || waitingForCounter) {
@@ -319,12 +322,14 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
       <WeddingStatus label={execution?.status === "queued" ? "Proposal queued" : waitingForCounter ? "Comparing a counterproposal" : "Comparing terms"} />
       <p className="caption">Both submissions are saved. This page updates when the next proposal is ready.</p>
     </section>}
-    {latest && preview && <RoundIntro round={latest} negotiation={negotiation} reveal={reveal} />}
+    {latest && preview && <RoundIntro round={latest} negotiation={negotiation} />}
     </div>
     {latest && !preview && !waitingForCounter && <article className="card stack wedding-proposal final-outcome" key={latest.number}>
       {settled && celebrate && <PlanCelebration round={latest.number} />}
       <header className="stack" aria-live="polite">
         <RoundTrack current={latest.number} />
+        {!done && <FamilyRoom id={id} number={latest.number} responded={Boolean(ownResponse)}
+          partner={participantName(negotiation, otherSide[side])} />}
         <h2>{settled ? "Wedding plan confirmed by both families" : exhausted ? "No agreement after four rounds" : latest.number === 1 ? "First proposal" : "Counterproposal"}</h2>
         <DecisionSummary round={latest} previous={rounds.at(-2)} negotiation={negotiation} />
         {settled && <p className="agreed" role="status">✓ {participantName(negotiation, "dulha")} and {participantName(negotiation, "dulhan")} both accepted round {latest.number}.</p>}
@@ -337,6 +342,19 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
         <ul className="constraint-list">{latest.proposal.blockers.map(reason => <li key={reason}>{reason}</li>)}</ul>
       </div>}
       <div className="proposal-details">
+        {!done && <PlanTools terms={negotiation.submissions.map(submission =>
+          rounds.slice(0, -1).reverse().find(r => r.responses[submission.side]?.revision)
+            ?.responses[submission.side]?.revision ?? submission
+        )} plan={latest.proposal} negotiation={negotiation} onDraft={editable && latest.number < 4 ? count => {
+          const panel = editPanel.current
+          const input = panel?.querySelector<HTMLInputElement>('input[name="guests"]')
+          if (!panel || !input) return
+          panel.open = true
+          input.value = String(count)
+          input.dispatchEvent(new Event("input", { bubbles: true }))
+          input.focus()
+          input.select()
+        } : undefined} />}
         <details className="round-costs">
           <summary>Review costs · {rupees(latest.proposal.total_paise, true)}</summary>
           <Budget proposal={latest.proposal} negotiation={negotiation} />
@@ -363,7 +381,7 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
         </div>
         {latest.number < 4 && <>
           <p className="caption">Retry keeps your terms. The next round starts after both families respond.</p>
-          <details className="round-costs">
+          <details ref={editPanel} className="round-costs">
             <summary>Edit my terms or costs</summary>
           <fieldset disabled={pending}>
             <SubmissionForm negotiation={negotiation} token={token} revision={revision} onRevision={input => respond("revise", input)} />
@@ -374,13 +392,26 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
 
       {exhausted && <Button type="button" disabled={pending} onClick={() => void move("attempts")}>Start a new attempt</Button>}
     </article>}
-    {(rounds.length > 1 || waitingForCounter) && <section className="stack" aria-label="Earlier proposals">
-      <h3>Earlier proposals</h3>
-      {rounds.slice(0, waitingForCounter ? rounds.length : -1).reverse().map(round => <details className="round-costs" key={round.number}>
-        <summary>Round {round.number} · {round.proposal.city} · {rupees(round.proposal.total_paise, true)}</summary>
-        <Budget proposal={round.proposal} negotiation={negotiation} />
-        <AssessmentCards round={round} negotiation={negotiation} />
-      </details>)}
+    {!preview && rounds.length > 0 && <section className="timeline" aria-label="Earlier proposals">
+      <details className="round-costs">
+        <summary>Decision timeline · {rounds.length} {rounds.length === 1 ? "round" : "rounds"}</summary>
+        <ol>{rounds.map((round, index) => {
+          const prior = rounds[index - 1]?.proposal
+          const plan = round.proposal
+          const delta = prior ? plan.total_paise - prior.total_paise : 0
+          const agreed = sides.every(s => round.responses[s]?.action === "confirm")
+          return <li key={round.number} data-agreed={agreed}>
+            <h3>Round {round.number} · {agreed ? "Both accepted" : index === rounds.length - 1 && !waitingForCounter ? done ? "Closed" : "In review" : "Changes requested"}</h3>
+            <p>{plan.city} · {plan.guests} guests · {rupees(plan.total_paise, true)}</p>
+            {prior && <p className="caption">{delta ? rupees(Math.abs(delta), true) + (delta < 0 ? " less than" : " more than") : "Same cost as"} round {index}. {round.changes.filter(change => !change.startsWith("Full budget changed")).join(" ")}</p>}
+            {sides.map(s => <p key={s}>{participantName(negotiation,s)} · {round.responses[s]?.revision ? "Revised terms" : round.responses[s] ? responseNames[round.responses[s]!.action] : "Awaiting response"}</p>)}
+            {index < rounds.length-1 && <details><summary>Round {round.number} costs and preferences</summary>
+              <Budget proposal={plan} negotiation={negotiation} />
+              <AssessmentCards round={round} negotiation={negotiation} />
+            </details>}
+          </li>
+        })}</ol>
+      </details>
     </section>}
   </section>
 }

@@ -170,6 +170,7 @@ export function AuthView({ client, invited, invitation, session, onReset, onSign
     setBusy(true)
     setError("")
     try {
+      if (location.pathname === "/vote") sessionStorage.setItem("samjhauta.vote-return", "1")
       const { error } = await client.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo: `${location.origin}/auth/callback` },

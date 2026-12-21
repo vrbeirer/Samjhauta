@@ -6,6 +6,11 @@ Deploy from the protected `main` branch after GitHub Actions passes. Keep previe
 
 Apply the SQL migrations to the Samjhauta project. Configure the site URL and exact `/auth/callback` redirect for the production frontend. Enable the disposable signup hook, confirm and recovery templates, Google OAuth, and Brevo SMTP using the [database setup guide](../supabase/README.md). In Supabase Cron, verify a successful run of `samjhauta-purge-negotiations` after deployment.
 
+Apply `20261220120000_family_room.sql` before releasing the collaborative room. The browser calls `family_room` and `family_ballot` with the signed-in user's Supabase session. Keep poll tables in the private schema. Verify a relative can open `/vote#poll=…` after signing in, replace their own vote, and lose access after the inviting side responds. The URL fragment grants voting access to anyone signed in with the link except the two members. The link expires in 24 hours or when the inviting side responds. Revoking it clears all its votes. The private tables follow the plan's deletion lifecycle.
+
+Room presence indicates a visit within the last 22 seconds. The visible room refreshes presence and advisory counts every eight seconds. Round decisions still use the existing negotiation API. A poll never authorizes plan access or changes the outcome.
+
+
 ## Render
 
 The [Blueprint](../render.yaml) creates one free web service. With `SAMJHAUTA_RUN_JOBS=1`, the API also processes the database queue and checks for due venue refreshes on startup and hourly while awake. Render can spin down after inactivity. Queued runs and retry checkpoints survive in Supabase and resume when the app wakes. The purge job runs separately in Supabase. [Render free instances](https://render.com/docs/free)

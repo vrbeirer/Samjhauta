@@ -1,3 +1,4 @@
+import { CityGuide } from "./plan-tools"
 import { notifySaved } from "./save-notice"
 import { LoadingLogo, familyPortrait, WeddingAvatar } from "./wedding-art"
 import { CalendarDays, IndianRupee, LockKeyhole, MapPin, UsersRound } from "lucide-react"
@@ -29,6 +30,8 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft, 
   const saved = negotiation.submissions.find(item => item.side === negotiation.side)
   const startingValues = revision ?? saved ?? draft
   const collaborative = negotiation.decision_version === 3
+  const [cityGuide, setCityGuide] = useState(startingValues?.wedding_preferences?.city ?? negotiation.city)
+  const [guestGuide, setGuestGuide] = useState(startingValues?.guest_count ?? 0)
   const [selected, setSelected] = useState<WeddingFunction[]>(startingValues?.functions ?? [])
   const [required, setRequired] = useState<WeddingFunction[]>(startingValues?.required_functions ?? [])
   const [busy, setBusy] = useState(false)
@@ -130,17 +133,17 @@ export function SubmissionForm({ negotiation, token, onSaved, onRefresh, draft, 
     <section className="form-section">
       <h3><UsersRound aria-hidden="true" /> Guest count</h3>
       <div className="fields">
-        <label>Maximum guests<Input name="guests" type="number" min="1" max={collaborative ? 100000 : 2147483647} step="1" required defaultValue={startingValues?.guest_count} /></label>
+        <label>Maximum guests<Input name="guests" onInput={e => setGuestGuide(Number(e.currentTarget.value))} type="number" min="1" max={collaborative ? 100000 : 2147483647} step="1" required defaultValue={startingValues?.guest_count} /></label>
         <label>Minimum count<Input name="minimum" type="number" min="1" max={collaborative ? 100000 : 2147483647} step="1" required defaultValue={startingValues?.minimum_guest_count} /></label>
       </div>
     </section>
     <section className="form-section">
       <h3><MapPin aria-hidden="true" /> Venue</h3>
-      {collaborative && <label>Preferred city<Input name="city" maxLength={120} required defaultValue={startingValues?.wedding_preferences?.city ?? negotiation.city} /></label>}
+      {collaborative && <label>Preferred city<Input name="city" onChange={e => setCityGuide(e.target.value)} maxLength={120} required defaultValue={startingValues?.wedding_preferences?.city ?? negotiation.city} /></label>}
       <label>{collaborative ? "Venue preference" : `Venue preference in ${negotiation.city}`}
         <Input name="venue" required maxLength={250} defaultValue={startingValues?.venue_preference} placeholder="For example, an indoor banquet hall" />
       </label>
-      {collaborative && <p className="caption">You can choose a different city or venue from the other family.</p>}
+      {collaborative && <CityGuide city={cityGuide} guests={guestGuide} />}
       <label>Flexibility notes <span className="muted">(optional)</span>
         <textarea className="control" name="notes" rows={3} maxLength={2000} defaultValue={startingValues?.flexibility_notes ?? ""} />
       </label>

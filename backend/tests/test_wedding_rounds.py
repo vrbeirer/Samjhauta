@@ -176,6 +176,7 @@ def test_pdf_lists_only_played_rounds_then_the_decision(monkeypatch):
                 wedding_rounds=history[::-1],
             )
             assert data.startswith(b"%PDF-")
+            assert "DOWNLOADED BY" not in rendered
             assert ("INVITATION FROM DULHAN" in rendered) == bool(host)
             assert side.title() in rendered and names[side] in rendered
             labels = [

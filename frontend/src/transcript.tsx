@@ -1,3 +1,4 @@
+import { comparisonDuration } from "./round-timing"
 import { LoadingLogo } from "./wedding-art"
 import { ArrowDown, Check, CircleAlert, ClipboardList } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -39,7 +40,7 @@ async function* readEvents(response: Response) {
   }
 }
 
-function waitToReconnect(delay: number, signal: AbortSignal) {
+function waitForDelay(delay: number, signal: AbortSignal) {
   if (signal.aborted) return Promise.resolve()
   return new Promise<void>(resolve => {
     const done = () => {
@@ -185,7 +186,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
           }
           if (snapshot.progress.execution?.status === "stuck") {
             setConnection("connected")
-            await waitToReconnect(8000, signal)
+            await waitForDelay(8000, signal)
             continue
           }
           const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "text/event-stream" }
@@ -208,6 +209,10 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
             } else if (item.event === "round") {
               const round = item.data as Round
               if (round.round_number > cursor.current) {
+                setProgress(current => ({ ...current, state: "NEGOTIATING", round_number: round.round_number,
+                  execution: { status: "running", can_resume: false } }))
+                await waitForDelay(comparisonDuration(round.round_number), signal)
+                if (signal.aborted) return
                 cursor.current = round.round_number
                 setRevealedRound(round.round_number)
                 setRounds(current => [...current, round])
@@ -220,7 +225,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
             }
           }
           if (stuck) {
-            await waitToReconnect(8000, signal)
+            await waitForDelay(8000, signal)
             continue
           }
         } catch (error) {
@@ -232,7 +237,7 @@ export function Transcript({ negotiation, token, navigate, onUnavailable }: {
         }
         if (signal.aborted) return
         setConnection("reconnecting")
-        await waitToReconnect(delay, signal)
+        await waitForDelay(delay, signal)
         delay = Math.min(delay * 2, 8000)
       }
     }

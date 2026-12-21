@@ -15,5 +15,12 @@ const Screen = location.pathname === "/"
   : lazy(() => import("./app"))
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode><Suspense fallback={<div className="initial-loading" role="status" aria-label="Loading"><LoadingLogo /></div>}><Screen /><SaveNotice /><footer className="site-credit">designed and developed by pranav © 2027</footer></Suspense></StrictMode>,
+  <StrictMode><Suspense fallback={<div className="initial-loading" role="status" aria-label="Loading"><LoadingLogo /></div>}><Screen /><SaveNotice /><footer className="site-credit">
+    <span>designed and developed by pranav © 2027</span>
+    <nav aria-label="Developer links">
+      <a href="https://www.linkedin.com/in/patil04/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+      <a href="mailto:pranavp4.work@gmail.com">pranavp4.work@gmail.com</a>
+      <a href="https://pranav4.me" target="_blank" rel="noopener noreferrer">Portfolio ↗</a>
+    </nav>
+  </footer></Suspense></StrictMode>,
 )
