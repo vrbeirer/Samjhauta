@@ -1,3 +1,4 @@
+import { tab } from "./browser-state"
 import "./room.css"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Check, HeartHandshake, UsersRound } from "lucide-react"
@@ -102,7 +103,7 @@ export function FamilyRoom({ id, number, partner, responded }: {
 
 export const ballotKey = "samjhauta.family-ballot"
 export function FamilyBallot() {
-  const invitation = sessionStorage.getItem(ballotKey)
+  const invitation = tab.getItem(ballotKey)
   const [editing, setEditing] = useState(false)
   const [ballot, setBallot] = useState<Ballot>()
   const [busy, setBusy] = useState(false)

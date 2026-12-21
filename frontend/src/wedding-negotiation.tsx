@@ -1,3 +1,4 @@
+import { tab } from "./browser-state"
 import { comparisonDuration } from "./round-timing"
 import { FamilyRoom } from "./family-room"
 import { PlanTools } from "./plan-tools"
@@ -290,9 +291,9 @@ export function WeddingNegotiation({ negotiation, token, navigate, onUnavailable
   const editPanel = useRef<HTMLDetailsElement>(null)
   const [revealed, setRevealed] = useState("")
   const preview = editable && revealed !== introKey &&
-    !sessionStorage.getItem(introKey)
+    !tab.getItem(introKey)
   const reveal = useCallback(() => {
-    sessionStorage.setItem(introKey, "seen")
+    tab.setItem(introKey, "seen")
     setRevealed(introKey)
   }, [introKey])
   useEffect(() => {

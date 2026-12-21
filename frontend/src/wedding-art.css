@@ -1,4 +1,6 @@
 .wedding-scene {
+  width: calc(100% - 2rem);
+  margin: 1rem auto 0;
   display: grid;
   place-items: end center;
   overflow: hidden;
@@ -11,12 +13,11 @@
   display: block;
   width: auto;
   max-width: 100%;
-  height: clamp(260px, 46vw, 420px);
+  height: clamp(260px, 35vw, 340px);
   object-fit: contain;
   object-position: center bottom;
   mix-blend-mode: multiply;
 }
-.auth-art img { height: clamp(260px, 35vw, 340px); }
 .wedding-avatar {
   display: block;
   flex-shrink: 0;

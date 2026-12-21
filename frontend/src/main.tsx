@@ -1,3 +1,4 @@
+import { preferences, themeKey } from "./browser-state"
 import { Globe, Mail } from "lucide-react"
 import { SaveNotice } from "./save-notice"
 import { lazy, StrictMode, Suspense } from "react"
@@ -9,7 +10,7 @@ import "@fontsource/poppins/latin-600.css"
 import "./mandap.css"
 import { LoadingLogo } from "./wedding-art"
 
-document.documentElement.dataset.theme = localStorage.getItem("samjhauta.theme") === "dark" ? "dark" : "light"
+document.documentElement.dataset.theme = preferences.getItem(themeKey) === "dark" ? "dark" : "light"
 
 const Screen = location.pathname === "/"
   ? lazy(() => import("./home"))

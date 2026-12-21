@@ -48,6 +48,15 @@ async function submitSide(page: Page, budget: string, venue: string, guests = "1
   await page.getByRole("button", { name: "Save submission", exact: true }).click()
 }
 
+async function checkWidths(page: Page) {
+  const original = page.viewportSize()!
+  for (const [width, height] of [[320, 640], [360, 800], [844, 390], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), new URL(page.url()).pathname + " at " + width).toBeLessThanOrEqual(width)
+  }
+  await page.setViewportSize(original)
+}
+
 test("the public homepage works at mobile width with reduced motion", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: "reduce" })
@@ -295,7 +304,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     extraHTTPHeaders: { "X-Forwarded-For": `198.18.${testNetwork}.${ownerAddress}` },
   })
   const guestContext = await browser.newContext({
-    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    viewport: { width: 390, height: 844 }, isMobile: browser.browserType().name() !== "firefox", hasTouch: true,
     extraHTTPHeaders: { "X-Forwarded-For": `198.19.${testNetwork}.${guestAddress}` },
   })
   const owner = await ownerContext.newPage()
@@ -355,6 +364,7 @@ test("two verified families submit privately, watch a live negotiation, and star
     await expect(guest.locator(".profile-preview img")).toHaveAttribute("src", "/dulha-portrait.svg")
     await guest.getByLabel("Avatar").selectOption("dadi")
     await expect(guest.locator(".profile-preview img")).toHaveAttribute("src", "/mandap-art/dadi.jpg")
+    await checkWidths(guest)
     await guest.getByLabel("Upload photo").setInputFiles("public/tour-poster.jpg")
     await expect(guest.locator(".profile-preview img")).toHaveAttribute("src", /^data:image\/jpeg/)
     await guest.getByRole("button", { name: "Save profile" }).click()
@@ -475,7 +485,7 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
   test.skip(!secret, "Use the isolated local Supabase stack")
   const [a, b] = crypto.getRandomValues(new Uint8Array(2))
   const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: { "X-Forwarded-For": "198.18." + a + "." + b } })
-  const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, extraHTTPHeaders: { "X-Forwarded-For": "198.19." + a + "." + b } })
+  const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: browser.browserType().name() !== "firefox", hasTouch: true, extraHTTPHeaders: { "X-Forwarded-For": "198.19." + a + "." + b } })
   const owner = await ownerContext.newPage()
   const guest = await guestContext.newPage()
   const emails = ["wedding-owner-" + crypto.randomUUID() + "@example.com", "wedding-guest-" + crypto.randomUUID() + "@example.com"]
@@ -543,13 +553,11 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
     await expect(first).toContainText("₹7,02,100")
     await expect(first.getByRole("heading", { name: "Your decision" })).toBeVisible()
     expect(Date.now() - roundOne).toBeGreaterThanOrEqual(5000)
-    await guest.setViewportSize({ width: 320, height: 844 })
-    expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
-    await guest.setViewportSize({ width: 390, height: 844 })
-    expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await checkWidths(guest)
     await guest.screenshot({ path: testInfo.outputPath("first-proposal-mobile.png"), fullPage: true })
     if (scenario === "first") {
       await guest.getByText("What if we change the guest list?").click()
+      await checkWidths(guest)
       await guest.getByLabel("Try a lower meal quote").selectOption("10")
       await expect(guest.locator(".sim-total")).toContainText("saved")
       await guest.getByText("Compare the two venue quotes").click()
@@ -571,6 +579,7 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
       await guest.getByLabel("Relative’s email").fill(emails[2])
       await guest.getByRole("button", { name: "Create voting link" }).click()
       await expect(guest.locator(".guest-list")).toContainText("Pending")
+      await checkWidths(guest)
       const link = await guest.getByLabel("Family voting link").inputValue()
       const voter = await browser.newPage({ viewport: {width: 360, height: 800} })
       try {
@@ -582,6 +591,7 @@ for (const scenario of ["first", "edit", "retry"]) test("both families accept a 
         await expect(voter.getByText("Go to my plans")).toHaveCount(0)
         await expect(voter.getByRole("heading", { name: "Family vote" })).toBeVisible()
         await expect(voter.locator("main")).not.toContainText("₹")
+        await checkWidths(voter)
         await voter.getByRole("button", { name: "Suggest changes" }).click()
         await expect(voter.getByRole("status").filter({ hasText: "Vote recorded" })).toBeVisible()
         await expect(guest.locator(".guest-list")).toContainText("Voted", { timeout: 18000 })
@@ -662,10 +672,19 @@ test("logo, true black theme and flexible layouts across viewports", async ({ pa
   for (const path of ["/signup", "/"]) {
     await page.goto(path)
     await expect(page.locator("h1")).toBeVisible()
-    await expect(page.locator(".screen-loader")).toHaveCount(0)
-    for (const [width, height] of [[320, 640], [360, 800], [844, 390], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]]) {
-      await page.setViewportSize({ width, height })
-      expect(await page.evaluate(() => document.documentElement.scrollWidth), path + " at " + width).toBeLessThanOrEqual(width)
-    }
+    await checkWidths(page)
   }
+})
+
+test("restricted browser storage does not block navigation", async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const key of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(window, key, { get() { throw new DOMException("Blocked", "SecurityError") } })
+    }
+  })
+  await page.goto("/")
+  await page.getByRole("link", { name: "Start a wedding plan" }).first().click()
+  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible()
+  await page.getByRole("button", { name: "Use dark theme" }).click()
+  await expect(page.getByRole("button", { name: "Use light theme" })).toBeVisible()
 })

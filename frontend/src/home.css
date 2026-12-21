@@ -24,7 +24,6 @@ html:has(.marketing) { scroll-behavior: smooth; }
 .home-nav nav { gap: clamp(18px,3.2vw,50px); font-size: .9rem; }
 .home-nav .wordmark { font-size: 2rem; }
 .nav-signin { border: 1px solid #ffffffab; padding: 9px 22px; gap: 12px; border-radius: 32px; }
-.home-profile { display: inline-flex; }
 .home-nav-extra:hover, .hero-link:hover { text-decoration: underline; text-underline-offset: 6px; }
 .home-hero { min-height: min(940px, max(700px, 96svh)); display: grid; grid-template-rows: 1fr auto; isolation: isolate; position: relative; overflow: hidden; color: white; background: #331c13; }
 .home-hero picture, .home-hero::before { position: absolute; inset: 0; z-index: -2; }
@@ -132,5 +131,4 @@ html:has(.marketing) { scroll-behavior: smooth; }
   html:has(.marketing) { scroll-behavior: auto; }
 }
 .process-image video { width: 100%; aspect-ratio: 16/9; display: block; border-radius: 16px; box-shadow: 0 14px 40px #123d3326; }
-.process-image .kicker { margin-top: 20px; text-align: center; }
 @media (min-width: 960px) { .process-layout { grid-template-columns: 1.45fr 1fr; gap: 5vw; } }

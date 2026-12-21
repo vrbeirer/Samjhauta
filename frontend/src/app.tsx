@@ -1,3 +1,4 @@
+import { preferences, themeKey, tab } from "./browser-state"
 import { Moon, Sun } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import type { Session } from "@supabase/supabase-js"
@@ -12,33 +13,23 @@ import { Flower, WeddingStatus } from "./wedding-art"
 import "./styles.css"
 
 const inviteKey = "samjhauta.pending-invitation"
-const themeKey = "samjhauta.theme"
 const Dashboard = lazy(() => import("./workspace").then(module => ({ default: module.Dashboard })))
 const JoinView = lazy(() => import("./workspace").then(module => ({ default: module.JoinView })))
 const NegotiationView = lazy(() => import("./workspace").then(module => ({ default: module.NegotiationView })))
-if (location.pathname === "/vote" && location.hash) {
-  const link = new URLSearchParams(location.hash.slice(1)).get("poll")
-  sessionStorage.removeItem(ballotKey)
-  if (link && /^[a-f0-9-]{36}$/.test(link)) sessionStorage.setItem(ballotKey, link)
-  history.replaceState(null, "", "/vote")
+if (location.hash && (location.pathname === "/vote" || location.pathname === "/join")) {
+  const vote = location.pathname === "/vote"
+  const token = new URLSearchParams(location.hash.slice(1)).get(vote ? "poll" : "token")
+  const pattern = vote ? /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i : /^[a-f0-9]{64}$/
+  tab.setItem(vote ? ballotKey : inviteKey, token && pattern.test(token) ? token : null)
+  history.replaceState(null, "", location.pathname)
 }
-const cleanedInvite = new URLSearchParams(location.hash.slice(1)).get("token")
-if (location.pathname === "/join" && location.hash) {
-  if (cleanedInvite && /^[a-f0-9]{64}$/.test(cleanedInvite)) sessionStorage.setItem(inviteKey, cleanedInvite)
-  else sessionStorage.removeItem(inviteKey)
-  history.replaceState(null, "", "/join")
-}
-
-const initialTheme = localStorage.getItem(themeKey)
-  ?? "light"
-document.documentElement.dataset.theme = initialTheme
 
 export default function App() {
   const [path, setPath] = useState(location.pathname)
-  const [theme, setTheme] = useState(initialTheme)
-  const [inviteToken, setInviteToken] = useState(sessionStorage.getItem(inviteKey))
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme)
+  const [inviteToken, setInviteToken] = useState(tab.getItem(inviteKey))
   const [invitation, setInvitation] = useState<InvitePreview | null>(null)
-  const [reset, setReset] = useState(Boolean(sessionStorage.getItem(resetKey)))
+  const [reset, setReset] = useState(Boolean(tab.getItem(resetKey)))
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [authProblem, setAuthProblem] = useState("")
   const [signedIn, setSignedIn] = useState(false)
@@ -88,11 +79,11 @@ export default function App() {
       if (event === "INITIAL_SESSION" && location.pathname === "/auth/callback") {
         if (!session) setAuthProblem("Google sign in could not be completed. Try again or use email.")
         else setSignedIn(true)
-        navigate(sessionStorage.getItem("samjhauta.vote-return") ? "/vote" : sessionStorage.getItem(inviteKey) ? "/join" : session ? "/app" : "/signin", true)
+        navigate(tab.getItem("samjhauta.vote-return") ? "/vote" : tab.getItem(inviteKey) ? "/join" : session ? "/app" : "/signin", true)
       }
-      if (event === "INITIAL_SESSION") sessionStorage.removeItem("samjhauta.vote-return")
+      if (event === "INITIAL_SESSION") tab.setItem("samjhauta.vote-return", null)
       if (event === "INITIAL_SESSION" && !session) {
-        sessionStorage.removeItem(resetKey)
+        tab.setItem(resetKey, null)
         setReset(false)
       }
     })
@@ -112,13 +103,12 @@ export default function App() {
   }, [joinedSide])
 
   function setRecovery(active: boolean) {
-    if (active) sessionStorage.setItem(resetKey, "active")
-    else sessionStorage.removeItem(resetKey)
+    tab.setItem(resetKey, active ? "active" : null)
     setReset(active)
   }
 
   function finishInvite(id?: string, side?: Side) {
-    sessionStorage.removeItem(inviteKey)
+    tab.setItem(inviteKey, null)
     setInviteToken(null)
     setJoinedSide(side ?? null)
     navigate(id ? `/negotiations/${id}` : "/app", true)
@@ -141,7 +131,7 @@ export default function App() {
   const themeToggle = <Button type="button" variant="ghost" className="theme-toggle" aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}
             onClick={() => {
               const next = theme === "dark" ? "light" : "dark"
-              localStorage.setItem(themeKey, next)
+              preferences.setItem(themeKey, next)
               document.documentElement.dataset.theme = next
               setTheme(next)
             }}>{theme === "dark" ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}{session && !reset && (theme === "dark" ? "Light theme" : "Dark theme")}</Button>

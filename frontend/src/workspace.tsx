@@ -1,3 +1,4 @@
+import { preferences } from "./browser-state"
 import { ArrowLeft, ArrowRight, Check, Clipboard, ClipboardCheck, Handshake, Link2, LockKeyhole, MapPin, Plus, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ApiError, api, apiResponse, pdfFilename, executionName, message, otherSide, participantName, resultName, sideName, stateName, type Invite, type InvitePreview, type Negotiation, type Side, type Submission, type SubmissionInput, type Summary } from "./api"
@@ -40,7 +41,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
   const [side, setSide] = useState<Side | "">(preferredSide ?? "")
   const pending = useRef<{ body: string; key: string } | null>(null)
   const introKey = `samjhauta.intro.${userId}`
-  const [showIntro, setShowIntro] = useState(() => localStorage.getItem(introKey) !== "dismissed")
+  const [showIntro, setShowIntro] = useState(() => preferences.getItem(introKey) !== "dismissed")
 
   const load = useCallback(async (cursor: string | null, signal?: AbortSignal) => {
     setError("")
@@ -113,7 +114,7 @@ export function Dashboard({ token, userId, navigate, historyOnly = false, profil
         <li>Review and accept a plan together.</li>
       </ol>
       <Button type="button" variant="outline" onClick={() => {
-        localStorage.setItem(introKey, "dismissed")
+        preferences.setItem(introKey, "dismissed")
         setShowIntro(false)
       }}>Dismiss walkthrough</Button>
     </section>}
