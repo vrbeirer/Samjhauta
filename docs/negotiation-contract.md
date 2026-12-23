@@ -60,9 +60,9 @@ Before round one, the worker snapshots cached ranges in the negotiation city. A 
 
 If the cache lacks prices for the requested functions, the priced run ends before round one. The shared view can still derive a provisional proposal from the two visible submissions, including the guest-range overlap, function choices, and combined contribution ceiling. Any published per-plate reference covers one meal at the suggested guest count. Both families can revise their submissions through a linked fresh attempt.
 
-Each round uses a CrewAI Flow to generate a proposal, collect both side agents' reactions, and finalize the result. The worker owns retries and stores completed rounds in Supabase. CrewAI telemetry and tracing are disabled.
+Each agent round uses an explicit async sequence to generate a proposal, collect both side agents' reactions, and finalize the result. The worker owns retries and stores completed rounds in Supabase.
 
-The city stays fixed for each attempt. Each side submits a maximum contribution across all functions, a guest range, and required functions. The backend checks the total against the sum of both contributions and each family’s share against its own cap. It splits shared costs evenly and validates prices at the proposed venue type. The CrewAI flow ends early when a plan fits both submissions, or reports the remaining constraints after four rounds. Existing attempts that saved their fourth round under the previous policy can keep their fifth round.
+The city stays fixed for each attempt. Each side submits a maximum contribution across all functions, a guest range, and required functions. The backend checks the total against the sum of both contributions and each family’s share against its own cap. It splits shared costs evenly and validates prices at the proposed venue type. The agent flow ends early when a plan fits both submissions, or reports the remaining constraints after four rounds. Existing attempts that saved their fourth round under the previous policy can keep their fifth round.
 
 ## Agent boundary
 
