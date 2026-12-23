@@ -26,13 +26,12 @@ jobs:
         uses: ./.github/actions/test-supabase
       - name: Test database policies and refresh claims
         run: npx --yes supabase@3.4.0 test db
-      # Give local Auth time to load custom email templates while dependencies are audited.
-      - name: Audit Python dependencies
-        run: pipx run --python "$(command -v python)" --spec pip-audit==2.10.0 pip-audit --strict -r backend/requirements-dev.txt
       - name: Test with local Supabase integration enabled
         env:
           RUN_SUPABASE_INTEGRATION: "1"
         run: python -m pytest -v -ra
+      - name: Audit Python dependencies
+        run: pipx run --python "$(command -v python)" --spec pip-audit==2.10.0 pip-audit --strict -r backend/requirements-dev.txt
 
   outcome-eval:
     runs-on: ubuntu-latest

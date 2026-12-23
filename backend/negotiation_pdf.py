@@ -1,28 +1,57 @@
-import json
-from pathlib import Path
+from io import BytesIO
 from urllib.parse import quote
 from unicodedata import category, normalize
+from xml.sax.saxutils import escape
 
-import typst
+from reportlab.graphics.shapes import Drawing, Rect
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import (
+    KeepTogether,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    PageBreak,
+    Table,
+    TableStyle,
+)
 
 from backend.agents.schemas import GapReport, NegotiationRound, Plan
 from backend.result_engine import ResultFacts
 from backend.submissions import SideSubmission
 from backend.wedding_rounds import WeddingRound
 
-TEMPLATE = Path(__file__).with_name("wedding.typ")
-SIDES = ("dulha", "dulhan")
-
-
-def render(story: list) -> bytes:
-    # All participant input travels as data, never as Typst source.
-    return typst.compile(
-        TEMPLATE,
-        sys_inputs={"story": json.dumps(story, ensure_ascii=False)},
-        ignore_system_fonts=True,
-    )
-
-
+PLUM = colors.HexColor("#154D40")
+GOLD = colors.HexColor("#805D29")
+CREAM = colors.HexColor("#FFFCF5")
+INK = colors.HexColor("#233C35")
+BODY = ParagraphStyle(
+    "Body", fontName="Helvetica", fontSize=10, leading=15, textColor=INK, spaceAfter=5
+)
+SECTION = ParagraphStyle(
+    "Section",
+    fontName="Times-Bold",
+    fontSize=17,
+    leading=21,
+    textColor=PLUM,
+    spaceBefore=12,
+    spaceAfter=6,
+    keepWithNext=True,
+)
+TITLE = ParagraphStyle(
+    "Title",
+    fontName="Times-Roman",
+    fontSize=34,
+    leading=38,
+    textColor=PLUM,
+    alignment=TA_CENTER,
+    spaceAfter=7,
+)
+SUBTITLE = ParagraphStyle(
+    "Subtitle", parent=BODY, alignment=TA_CENTER, textColor=GOLD, spaceAfter=15
+)
 STATE_LABEL = {
     "CREATED": "Collecting submissions",
     "BOTH_SIDES_SUBMITTED": "Submissions received",
@@ -62,15 +91,17 @@ def money(paise: int) -> str:
     return "INR " + ",".join(reversed(groups)) + (f".{cents:02d}" if cents else "")
 
 
-def paragraph(text: str, style="body"):
-    return {"kind": style, "text": text}
+def paragraph(text: str, style: ParagraphStyle = BODY) -> Paragraph:
+    return Paragraph(escape(text).replace("\n", "<br/>"), style)
 
 
-def item(label: str, value: str):
-    return {"kind": "item", "label": label, "text": value}
+def item(label: str, value: str) -> Paragraph:
+    return Paragraph(
+        f"<b>{escape(label)}</b> &nbsp; {escape(value).replace(chr(10), '<br/>')}", BODY
+    )
 
 
-def plan_items(plan: Plan, member_names: dict[str, str]) -> list[dict]:
+def plan_items(plan: Plan, member_names: dict[str, str]) -> list[Paragraph]:
     cost = (
         "Published venue rent"
         if plan.cost_basis == "venue_rental"
@@ -89,12 +120,41 @@ def plan_items(plan: Plan, member_names: dict[str, str]) -> list[dict]:
     ]
 
 
-def panel(cells, *, dark=False):
-    return {"kind": "panel", "cells": cells, "dark": dark}
+SAGE = colors.HexColor("#E7F0EB")
+AMBER = colors.HexColor("#C6924F")
+LIGHT = ParagraphStyle("Light", parent=BODY, textColor=colors.white, spaceAfter=0)
+SMALL = ParagraphStyle("Small", parent=BODY, fontSize=9, leading=13, spaceAfter=0)
+IMPACT = ParagraphStyle(
+    "Impact", parent=LIGHT, fontName="Times-Bold", fontSize=22, leading=27
+)
+SIDES = ("dulha", "dulhan")
 
 
-def meter(part: int, total: int, split=False):
-    return {"kind": "meter", "ratio": part / total if total else 0, "split": split}
+def panel(rows, widths, *, dark=False, padding=10):
+    return Table(
+        rows,
+        colWidths=widths,
+        style=TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), PLUM if dark else SAGE),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), padding),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), padding),
+                ("LEFTPADDING", (0, 0), (-1, -1), 12),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+            ]
+        ),
+    )
+
+
+def meter(part: int, total: int, width: int, height=6, background=SAGE):
+    bar = Drawing(width, height)
+    bar.add(Rect(0, 0, width, height, fillColor=background, strokeColor=None))
+    if total > 0:
+        bar.add(
+            Rect(0, 0, width * part / total, height, fillColor=PLUM, strokeColor=None)
+        )
+    return bar
 
 
 def round_card(
@@ -119,38 +179,63 @@ def round_card(
             else "Pending"
         )
         answers.append(item(side_label(family, names), decision))
-    return {
-        "kind": "card",
-        "children": [
+    return KeepTogether(
+        [
             panel(
                 [
                     [
-                        item(f"Round {entry.number}", money(plan.total_paise)),
-                        meter(plan.total_paise, peak),
-                    ],
-                    [paragraph(details, "small")],
-                ]
+                        [
+                            item(f"Round {entry.number}", money(plan.total_paise)),
+                            meter(plan.total_paise, peak, 166, 5, colors.white),
+                        ],
+                        paragraph(details, SMALL),
+                    ]
+                ],
+                [195, 271],
+                padding=12,
             ),
-            {"kind": "answers", "cells": answers},
-        ],
-    }
+            Table(
+                [answers],
+                colWidths=[233, 233],
+                style=TableStyle(
+                    [
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("TOPPADDING", (0, 0), (-1, -1), 7),
+                    ]
+                ),
+            ),
+            Spacer(1, 6),
+        ]
+    )
 
 
-def budget_table(entry: WeddingRound):
+def budget_table(entry: WeddingRound) -> Table:
     origins = {"quoted": "Quoted", "entered": "Family entry", "estimated": "Estimate"}
     plan = entry.proposal
-    return {
-        "kind": "budget",
-        "rows": [
+    rows = []
+    for cost in plan.costs:
+        rows.append(
             [
                 paragraph(cost.category.title()),
-                paragraph(origins[cost.provenance], "small"),
-                meter(cost.amount_paise, plan.total_paise),
-                paragraph(money(cost.amount_paise)),
+                paragraph(origins[cost.provenance], SMALL),
+                meter(cost.amount_paise, plan.total_paise, 122),
+                money(cost.amount_paise),
             ]
-            for cost in plan.costs
-        ],
-    }
+        )
+    return Table(
+        rows,
+        colWidths=[95, 96, 138, 137],
+        style=TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("ALIGN", (-1, 0), (-1, -1), "RIGHT"),
+                ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.5, SAGE),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+            ]
+        ),
+    )
 
 
 def final_plan(entry: WeddingRound, state: str, names: dict[str, str]):
@@ -165,55 +250,101 @@ def final_plan(entry: WeddingRound, state: str, names: dict[str, str]):
     )
     split = plan.contributions_paise
     return [
-        {"kind": "break"},
-        paragraph("Agreed wedding plan" if accepted else "Latest proposal", "title"),
-        paragraph(
-            f"{plan.venue}  ·  {plan.city}  ·  {plan.guests:,} guests", "subtitle"
-        ),
+        PageBreak(),
+        paragraph("Agreed wedding plan" if accepted else "Latest proposal", TITLE),
+        paragraph(f"{plan.venue}  ·  {plan.city}  ·  {plan.guests:,} guests", SUBTITLE),
         panel(
             [
                 [
-                    paragraph("ESTIMATED TOTAL"),
-                    paragraph(money(plan.total_paise), "impact"),
-                ],
-                [paragraph("   /   ".join(value.title() for value in plan.functions))],
-            ],
-            dark=True,
-        ),
-        paragraph("How the cost is shared", "section"),
-        meter(split["dulha"], plan.total_paise, split=True),
-        panel(
-            [
-                [
+                    [
+                        paragraph("ESTIMATED TOTAL", LIGHT),
+                        paragraph(money(plan.total_paise), IMPACT),
+                    ],
                     paragraph(
-                        family.title() + "  ·  " + side_label(family, names), "small"
+                        "   /   ".join(value.title() for value in plan.functions), LIGHT
                     ),
-                    item(money(split[family]), ""),
                 ]
-                for family in SIDES
-            ]
+            ],
+            [226, 240],
+            dark=True,
+            padding=15,
         ),
+        paragraph("How the cost is shared", SECTION),
+        meter(split["dulha"], plan.total_paise, 466, 10, AMBER),
+        Spacer(1, 6),
+        panel(
+            [
+                [
+                    [
+                        paragraph(
+                            family.title() + "  ·  " + side_label(family, names), SMALL
+                        ),
+                        item(money(split[family]), ""),
+                    ]
+                    for family in SIDES
+                ]
+            ],
+            [233, 233],
+        ),
+        Spacer(1, 8),
         paragraph(
             money(abs(plan.remaining_paise))
             + (" remaining" if plan.remaining_paise >= 0 else " over budget"),
-            "small",
+            SMALL,
         ),
-        paragraph("Cost breakdown", "section"),
+        paragraph("Cost breakdown", SECTION),
         budget_table(entry),
-        paragraph(
-            "Confirm availability, taxes and final charges with vendors.", "small"
-        ),
+        Spacer(1, 10),
+        paragraph("Confirm availability, taxes and final charges with vendors.", SMALL),
         *[
             item(line.category.title() + " source", source)
             for line in plan.costs
             for source in line.sources
         ],
-        *[paragraph(reason, "small") for reason in plan.blockers],
+        *[paragraph(reason, SMALL) for reason in plan.blockers],
+        Spacer(1, 16),
         panel(
-            [[paragraph("Round " + str(entry.number))], [paragraph(heading, "impact")]],
+            [
+                [
+                    paragraph("Round " + str(entry.number), LIGHT),
+                    paragraph(heading, IMPACT),
+                ]
+            ],
+            [100, 366],
             dark=True,
+            padding=14,
         ),
     ]
+
+
+def wedding_page(canvas, document) -> None:
+    width, height = A4
+    canvas.saveState()
+    canvas.setFillColor(CREAM)
+    canvas.rect(0, 0, width, height, fill=1, stroke=0)
+    canvas.setStrokeColor(GOLD)
+    canvas.setLineWidth(0.6)
+    canvas.roundRect(22, 22, width - 44, height - 44, 15, fill=0, stroke=1)
+    canvas.setFillColor(PLUM)
+    canvas.setFont("Times-Bold", 14)
+    canvas.drawCentredString(width / 2, height - 50, "Samjhauta")
+    for center in (width / 2 - 66, width / 2 + 66):
+        for rotation in (0, 45, 90, 135):
+            canvas.saveState()
+            canvas.translate(center, height - 46)
+            canvas.rotate(rotation)
+            canvas.ellipse(-2.5, -10, 2.5, 10, fill=0, stroke=1)
+            canvas.restoreState()
+    canvas.setFont("Helvetica", 8)
+    canvas.drawString(48, 39, "SAMJHAUTA  /  PLANNING AID. NO BINDING AGREEMENT.")
+    canvas.drawRightString(width - 48, 39, str(document.page))
+    canvas.setFont("Helvetica", 7)
+    canvas.drawString(
+        48,
+        28,
+        "Linked accounts can access the negotiation. Deleting it removes in-app access for both.",
+    )
+    canvas.restoreState()
 
 
 def wedding_pdf(
@@ -230,6 +361,16 @@ def wedding_pdf(
     wedding_rounds: list[WeddingRound] | None = None,
 ) -> bytes:
     member_names = member_names or {}
+    output = BytesIO()
+    doc = SimpleDocTemplate(
+        output,
+        pagesize=A4,
+        leftMargin=56,
+        rightMargin=56,
+        topMargin=74,
+        bottomMargin=55,
+        title="Samjhauta | Wedding negotiation",
+    )
     history = sorted(wedding_rounds or [], key=lambda entry: entry.number)
     latest = history[-1] if history else None
     other = "dulhan" if side == "dulha" else "dulha"
@@ -240,63 +381,78 @@ def wedding_pdf(
     )
     identity = [
         [
-            paragraph("YOUR SIDE"),
-            paragraph(side.title(), "impact"),
-            paragraph(side_label(side, member_names)),
+            [
+                paragraph("YOUR SIDE", LIGHT),
+                paragraph(side.title(), IMPACT),
+                paragraph(side_label(side, member_names), LIGHT),
+            ],
         ]
     ]
     if host_name:
-        identity.append(
-            [paragraph(f"INVITATION FROM {other.upper()}"), paragraph(host_name)]
+        identity[0].append(
+            [
+                paragraph(f"INVITATION FROM {other.upper()}", LIGHT),
+                paragraph(host_name, LIGHT),
+            ]
         )
     story = [
-        paragraph(title, "title"),
+        paragraph(title, TITLE),
         paragraph(
-            "WEDDING PLAN   /   " + (latest.proposal.city if latest else city),
-            "subtitle",
+            "WEDDING PLAN   /   " + (latest.proposal.city if latest else city), SUBTITLE
         ),
-        panel(identity, dark=True),
+        panel(
+            identity,
+            [233, 233] if host_name else [466],
+            dark=True,
+            padding=14,
+        ),
     ]
     if latest:
-        story.append(paragraph("Your rounds", "section"))
+        story.append(paragraph("Your rounds", SECTION))
         previous = None
         peak = max(entry.proposal.total_paise for entry in history)
         for entry in history:
             story.append(round_card(entry, previous, member_names, peak))
             previous = entry
         if not summary_only and submission:
-            story.append(paragraph("Your original preferences", "section"))
+            story.append(paragraph("Your original preferences", SECTION))
             story.append(
                 panel(
                     [
                         [
-                            item("Limit", money(submission.budget_paise)),
-                            item(
-                                "Guests",
-                                f"{submission.minimum_guest_count:,}–{submission.guest_count:,}",
-                            ),
-                            item("Venue", submission.venue_preference),
-                        ],
-                        [
-                            item("Functions", ", ".join(submission.functions).title()),
-                            item(
-                                "Required",
-                                ", ".join(submission.required_functions).title()
-                                or "None",
-                            ),
-                        ],
-                    ]
+                            [
+                                item("Limit", money(submission.budget_paise)),
+                                item(
+                                    "Guests",
+                                    f"{submission.minimum_guest_count:,}–{submission.guest_count:,}",
+                                ),
+                                item("Venue", submission.venue_preference),
+                            ],
+                            [
+                                item(
+                                    "Functions", ", ".join(submission.functions).title()
+                                ),
+                                item(
+                                    "Required",
+                                    ", ".join(submission.required_functions).title()
+                                    or "None",
+                                ),
+                            ],
+                        ]
+                    ],
+                    [233, 233],
                 )
             )
             if submission.flexibility_notes:
                 story.append(item("Notes", submission.flexibility_notes))
         story.extend(final_plan(latest, state, member_names))
-        return render(story)
+        doc.build(story, onFirstPage=wedding_page, onLaterPages=wedding_page)
+        return output.getvalue()
     if rounds:
-        story.append(paragraph("Round summary", "section"))
+        story.append(paragraph("Round summary", SECTION))
         for entry in sorted(rounds, key=lambda entry: entry.round_number):
             story.append(item(f"Round {entry.round_number}", entry.mediator_note))
-    story.append(paragraph(STATE_LABEL[state], "section"))
+    story.append(paragraph(STATE_LABEL[state], SECTION))
     if isinstance(outcome, Plan):
         story.extend(
             [
@@ -304,7 +460,7 @@ def wedding_pdf(
                     "Venue rental estimate"
                     if outcome.cost_basis == "venue_rental"
                     else "Historical estimate",
-                    "section",
+                    SECTION,
                 ),
                 *plan_items(outcome, member_names),
             ]
@@ -312,7 +468,7 @@ def wedding_pdf(
     elif isinstance(outcome, GapReport):
         story.extend(
             [
-                paragraph("Negotiation outcome", "section"),
+                paragraph("Negotiation outcome", SECTION),
                 paragraph(outcome.explanation),
                 item(
                     "Unresolved",
@@ -324,7 +480,7 @@ def wedding_pdf(
             ]
         )
     if facts and facts.quotes:
-        story.append(paragraph("Published pricing", "section"))
+        story.append(paragraph("Published pricing", SECTION))
         story.append(
             paragraph(
                 "Amounts use the upper end of each published range. Confirm dates, availability, taxes and extras with the venue."
@@ -340,8 +496,9 @@ def wedding_pdf(
                 )
 
     if summary_only:
-        return render(story)
-    story.append(paragraph("Your family’s submission", "section"))
+        doc.build(story, onFirstPage=wedding_page, onLaterPages=wedding_page)
+        return output.getvalue()
+    story.append(paragraph("Your family’s submission", SECTION))
     if submission:
         story.extend(
             [
@@ -367,14 +524,14 @@ def wedding_pdf(
     else:
         story.append(paragraph("Your side has not submitted its preferences yet."))
     for round_ in sorted(rounds, key=lambda entry: entry.round_number):
+        story.append(Spacer(1, 4))
         story.append(
-            {
-                "kind": "card",
-                "children": [
-                    paragraph(f"Round {round_.round_number}", "section"),
+            KeepTogether(
+                [
+                    paragraph(f"Round {round_.round_number}", SECTION),
                     *plan_items(round_.proposal, member_names),
-                ],
-            }
+                ]
+            )
         )
         for family, reaction in round_.side_reactions.items():
             decision = "Accepted" if reaction.accepted else "Raised concerns"
@@ -382,4 +539,5 @@ def wedding_pdf(
                 item(side_label(family, member_names), f"{decision}. {reaction.reason}")
             )
 
-    return render(story)
+    doc.build(story, onFirstPage=wedding_page, onLaterPages=wedding_page)
+    return output.getvalue()

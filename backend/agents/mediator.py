@@ -1,3 +1,4 @@
+import os
 from typing import Literal
 
 from backend.agents.routing import LLMRouter
@@ -14,6 +15,10 @@ from backend.agents.schemas import (
 from backend.contracts import Side
 from backend.submissions import SideSubmission
 from backend.vendor_pricing import SEATED_GUEST_RANGES, fits_seated_capacity
+
+# Disable telemetry before CrewAI creates its event listeners.
+os.environ["CREWAI_DISABLE_TELEMETRY"] = "true"
+from crewai.flow.flow import Flow, listen, start  # noqa: E402
 
 MAX_ROUNDS = 4
 
@@ -94,13 +99,11 @@ async def mediate_round(
     flow = NegotiationRoundFlow(
         router, city, submissions, grounding, history, round_limit
     )
-    await flow.propose()
-    await flow.collect_reactions()
-    await flow.finalize()
+    await flow.kickoff_async()
     return flow.completed
 
 
-class NegotiationRoundFlow:
+class NegotiationRoundFlow(Flow):
     def __init__(
         self,
         router: LLMRouter,
@@ -110,6 +113,7 @@ class NegotiationRoundFlow:
         history: list[NegotiationRound],
         round_limit: int,
     ) -> None:
+        super().__init__(tracing=False, suppress_flow_events=True, checkpoint=False)
         self.router = router
         self.city = city
         self.submissions = submissions
@@ -146,6 +150,7 @@ class NegotiationRoundFlow:
         self.plan: Plan
         self.completed: RoundCheckpoint
 
+    @start()
     async def propose(self) -> None:
         proposal = await self.router.run(
             "mediator",
@@ -177,6 +182,7 @@ class NegotiationRoundFlow:
             }
         )
 
+    @listen(propose)
     async def collect_reactions(self) -> None:
         combined_budget = sum(item.budget_paise for item in self.submissions.values())
         for side, position in self.positions.items():
@@ -195,6 +201,7 @@ class NegotiationRoundFlow:
                 ),
             )
 
+    @listen(collect_reactions)
     async def finalize(self) -> None:
         conflicts = proposal_conflicts(self.plan, self.submissions, self.venue_quotes)
         accepted = not conflicts and all(

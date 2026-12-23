@@ -49,15 +49,26 @@ flowchart TB
     API <-->|Membership and decisions| DB[(Postgres)]
     DB -->|Queued work| W[Python worker]
     V[Venue tariff cache] --> W
-    W --> R[Round engine]
-    R -->|Proposal and checkpoints| DB
+    W -->|v1 · Agent mediation| C[CrewAI · Agentic orchestrator]
+    C --> P[Mediator proposes a plan]
+    P --> F[Collect family reactions]
+    F --> D[Validate and finalize]
+    D -->|Round checkpoint| DB
+    W -->|v2| E[Decision engine]
+    E --> DB
+    W -->|v3 · Collaborative planning| R[Wedding round engine]
+    R -->|Proposal for both families| DB
 ```
 
 The browser loads a snapshot before subscribing to updates. Postgres stores queued work and retry checkpoints, so the worker can resume after a restart. In production, Vercel serves the client and Render runs FastAPI with background processing enabled. Locally, the worker runs in a separate terminal.
 
+### CrewAI orchestration
+
+[CrewAI Flow](backend/agents/mediator.py) orchestrates each agent-led negotiation round. The mediator proposes a plan, the flow collects each family's response, and the final step checks the proposal against both submissions and venue prices. The [worker](backend/worker.py) saves completed rounds and manages retries.
+
 ## Inside the decision engine
 
-The [round engine](backend/wedding_rounds.py) builds proposals from the two submissions and available venue data. **New negotiations are deterministic and require no model credentials.** The [agent modules](backend/agents/) and [mediator](backend/agents/mediator.py) support the earlier negotiation flow.
+The worker selects the negotiation flow by the version stored with each run. New collaborative plans use the [v3 round engine](backend/wedding_rounds.py), which builds proposals from both submissions and available venue data without requiring model credentials.
 
 | Decision | How it works |
 | :--- | :--- |
@@ -127,3 +138,7 @@ npm run build --prefix frontend
 The [round tests](backend/tests/test_wedding_rounds.py) exercise proposal logic. The [collaboration tests](supabase/tests/test_collaborative_rounds.py) exercise decisions across accounts. Database and browser tests need an isolated local Supabase stack. Stop the regular worker before the two-browser test so it can inspect the queue.
 
 **Further reading** · [Browser tests](frontend/README.md) · [Database setup](supabase/README.md) · [Security review](docs/security-review.md) · [Deployment](docs/deployment.md) · [CI workflow](.github/workflows/ci.yml)
+
+---
+
+<p align="center"><strong>Designed and developed by Pranav 2027</strong></p>
