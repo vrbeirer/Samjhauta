@@ -26,7 +26,7 @@ createRoot(document.getElementById("root")!).render(
         </svg>
       </a>
       <a href="mailto:pranavp4.work@gmail.com" aria-label="Email Pranav" title="Email Pranav"><Mail size={20} aria-hidden="true" /></a>
-      <a href="https://pranav4.me" target="_blank" rel="noopener noreferrer" aria-label="Portfolio" title="Portfolio"><Globe size={20} aria-hidden="true" /></a>
+      <a href="https://pranav4.me/" target="_blank" rel="noopener noreferrer" aria-label="Portfolio" title="Portfolio"><Globe size={20} aria-hidden="true" /></a>
     </nav>
   </footer></Suspense></StrictMode>,
 )

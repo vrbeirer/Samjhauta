@@ -141,4 +141,4 @@ The [round tests](backend/tests/test_wedding_rounds.py) exercise proposal logic.
 
 ---
 
-<p align="center"><strong>Designed and developed by Pranav 2027</strong></p>
+<p align="center"><strong>Designed and developed by <a href="https://pranav4.me/">Pranav Patil</a> 2027</strong></p>

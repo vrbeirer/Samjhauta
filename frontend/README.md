@@ -15,3 +15,7 @@ Google sign in uses the Supabase PKCE callback at `/auth/callback`. The local st
 To run negotiations locally, start `python -m backend.worker` with the backend settings. New attempts complete without a model credential. The browser reads a snapshot and receives progress and the outcome over an authenticated event stream.
 
 Run `npm run build` to type-check and compile. For the two-browser regression, keep the local services running, set `SUPABASE_SERVICE_ROLE_KEY` to the local secret key in the test process, run `npx playwright install chromium` once, then run `npm run test:e2e`. Use an isolated local stack and leave the regular worker stopped so the test can check the queued state before it launches one real claim. Install the backend development dependencies first. Set `SAMJHAUTA_TEST_PYTHON` if the test needs a different Python executable. Keep the Supabase secret key out of `VITE_` variables.
+
+---
+
+[Pranav Patil’s portfolio](https://pranav4.me/)
